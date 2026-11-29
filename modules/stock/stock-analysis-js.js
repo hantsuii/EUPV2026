@@ -15,6 +15,7 @@ const LEGACY_DOMESTIC_DETAIL_SHEET_NAMES = ["Domestic Stock PV", "Domestic Stock
 const MW_SHEET_NAME = "MW";
 const SUNPOWER_MW_SHEET_NAME = "SunPower MW";
 const TCL_MW_SHEET_NAME = "TCL MW";
+const CONSO_SHEET_NAME = "Conso";
 const EXCLUDED_ESS_HP_FAMILIES = new Set(["AC CHARGER", "CELLS", "MARKETING"]);
 const ALLOCATION_EXPORT_COLUMNS = [
   "Category", "Month", "SO Create Date", "CRD", "Customer Level 6 Name", "Sub Type", "SO No.", "SO Line",
@@ -255,7 +256,7 @@ function dateKeyToHeader(dateKey) {
   return parts ? `${parts.year}.${parts.month}.${parts.day}` : "";
 }
 
-function isoWeekLabel(dateKey) {
+function isoWeekLabel(dateKey, fullYear = false) {
   const parts = parseDateKey(dateKey);
   if (!parts) return "";
   const date = new Date(Date.UTC(parts.year, parts.month - 1, parts.day));
@@ -263,7 +264,8 @@ function isoWeekLabel(dateKey) {
   date.setUTCDate(date.getUTCDate() + 4 - day);
   const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
   const week = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
-  return `${String(date.getUTCFullYear()).slice(-2)}-W${String(week).padStart(2, "0")}`;
+  const year = String(date.getUTCFullYear());
+  return `${fullYear ? year : year.slice(-2)}-W${String(week).padStart(2, "0")}`;
 }
 
 function monthLabel(dateKey) {
@@ -975,7 +977,9 @@ function writeStockWorksheet(workbook, sheetName, records, dateKeys, sourceTags,
   const outputDateKeys = compactTransit
     ? dateKeys.filter((dateKey) => records.some((record) => safeFloat(record.StockTransit?.[dateKey]) !== 0))
     : dateKeys;
-  const dateHeaders = outputDateKeys.map(dateKeyToHeader);
+  const weeklyTransit = options.weeklyTransit === true;
+  const weekOrder = weeklyTransit ? [...new Set(outputDateKeys.map((key) => isoWeekLabel(key, true)))] : [];
+  const dateHeaders = weeklyTransit ? weekOrder : outputDateKeys.map(dateKeyToHeader);
   const monthOrder = compactTransit ? [...new Set(outputDateKeys.map(monthLabel).filter(Boolean))] : [];
   const monthHeaders = monthOrder.map((month) => `${month} Total`);
   const headers = [...baseHeaders, ...dateHeaders, ...monthHeaders];
@@ -1003,7 +1007,11 @@ function writeStockWorksheet(workbook, sheetName, records, dateKeys, sourceTags,
       .toFixed(3)));
     ws.addRow([
       ...row,
-      ...outputDateKeys.map((dateKey) => (stockTransit[dateKey] ? stockTransit[dateKey] : null)),
+      ...(weeklyTransit
+        ? weekOrder.map((week) => Number(outputDateKeys
+          .filter((key) => isoWeekLabel(key, true) === week)
+          .reduce((sum, key) => sum + safeFloat(stockTransit[key]), 0).toFixed(3)))
+        : outputDateKeys.map((dateKey) => (stockTransit[dateKey] ? stockTransit[dateKey] : null))),
       ...monthlyTotals,
     ]);
   }
@@ -1370,9 +1378,10 @@ function writeDomesticStockWorksheet(workbook, sheetName, domesticDetails) {
 
 function orderAndHideOutputWorksheets(workbook) {
   const visibleOrder = [
-    ...STOCK_SHEET_NAMES.slice(0, PV_STOCK_COUNTRIES.length),
     TCL_MW_SHEET_NAME,
     SUNPOWER_MW_SHEET_NAME,
+    ...STOCK_SHEET_NAMES.slice(0, PV_STOCK_COUNTRIES.length),
+    CONSO_SHEET_NAME,
     "ESS+HP Stock",
     ...DOMESTIC_DETAIL_SHEET_NAMES,
     ALLOCATION_DEDUCTION_SHEET_NAME,
@@ -1395,13 +1404,10 @@ function orderAndHideOutputWorksheets(workbook) {
     if (worksheet) worksheet.state = "hidden";
   }
 
-  // ExcelJS does not expose a public worksheet reorder method. At this point
-  // all output sheets are complete, so reordering its worksheet collection is safe.
-  if (Array.isArray(workbook._worksheets)) {
-    const firstSlot = workbook._worksheets[0];
-    workbook._worksheets.length = 0;
-    workbook._worksheets.push(firstSlot, ...ordered, ...remaining);
-  }
+  // ExcelJS sorts exported sheets by orderNo; keep its ID-indexed collection intact.
+  [...ordered, ...remaining].forEach((worksheet, index) => {
+    worksheet.orderNo = index + 1;
+  });
 }
 
 export async function buildStockOutputJs({
@@ -1563,7 +1569,7 @@ export async function buildStockOutputJs({
   for (const obsoleteName of [
     "stock", "PV Stock", UNMATCHED_SHEET_NAME, ...STOCK_SHEET_NAMES,
     ...PV_STOCK_COUNTRIES.map((country) => `PV Stock ${country}`), MW_SHEET_NAME, "MW Summary",
-    SUNPOWER_MW_SHEET_NAME, TCL_MW_SHEET_NAME, ALLOCATION_DEDUCTION_SHEET_NAME,
+    SUNPOWER_MW_SHEET_NAME, TCL_MW_SHEET_NAME, CONSO_SHEET_NAME, ALLOCATION_DEDUCTION_SHEET_NAME,
     ...DOMESTIC_DETAIL_SHEET_NAMES, ...LEGACY_DOMESTIC_DETAIL_SHEET_NAMES,
   ]) {
     const obsoleteStock = templateWorkbook.getWorksheet(obsoleteName);
@@ -1573,6 +1579,8 @@ export async function buildStockOutputJs({
   const visibleRecords = matchedRecords.filter((record) => !isRemovedListRecord(record));
   const unmatchedRecords = exportRecords.filter((record) => normalizeText(record.Source));
   const compareText = (left, right) => normalizeText(left).localeCompare(normalizeText(right), undefined, { numeric: true, sensitivity: "base" });
+  const countryExportRecords = new Map();
+  const consoRecords = [];
   for (const country of PV_STOCK_COUNTRIES) {
     const countryRecords = visibleRecords.filter((record) => isPvCategory(record.Category)
       && normalizeText(record.WH).toUpperCase() === country
@@ -1585,7 +1593,10 @@ export async function buildStockOutputJs({
       || compareText(a.Source, b.Source)
     ));
     writeStockWorksheet(templateWorkbook, `${country}_PV`, aggregatedCountryRecords, dateKeys, dateSourceTags, { includeSource: false, hideLocation: true });
+    countryExportRecords.set(country, aggregatedCountryRecords);
+    consoRecords.push(...aggregatedCountryRecords);
   }
+  writeStockWorksheet(templateWorkbook, CONSO_SHEET_NAME, consoRecords, dateKeys, dateSourceTags, { includeSource: false, hideLocation: true });
   const essRecords = visibleRecords.filter((record) => !isPvCategory(record.Category)
     && normalizeText(record.WH).toUpperCase() !== DOMESTIC_WH
     && !isExcludedEssHpFamily(record.Family));
@@ -1623,9 +1634,23 @@ export async function buildStockOutputJs({
   }
   orderAndHideOutputWorksheets(templateWorkbook);
   const outputBytes = await templateWorkbook.xlsx.writeBuffer();
+  for (const [country, countryRecords] of countryExportRecords) {
+    writeStockWorksheet(templateWorkbook, `${country}_PV`, countryRecords, dateKeys, dateSourceTags, {
+      includeSource: false, hideLocation: true, weeklyTransit: true,
+    });
+  }
+  writeStockWorksheet(templateWorkbook, CONSO_SHEET_NAME, consoRecords, dateKeys, dateSourceTags, {
+    includeSource: false, hideLocation: true, weeklyTransit: true,
+  });
+  writeStockWorksheet(templateWorkbook, "ESS+HP Stock", aggregatedEssRecords, dateKeys, dateSourceTags, {
+    includeTechnicalFields: false, includeSource: false, weeklyTransit: true,
+  });
+  orderAndHideOutputWorksheets(templateWorkbook);
+  const weekMonthOutputBytes = await templateWorkbook.xlsx.writeBuffer();
 
   return {
     outputBytes,
+    weekMonthOutputBytes,
     visualization,
     summary: {
       totalRows: records.length,

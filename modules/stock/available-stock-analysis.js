@@ -2,6 +2,7 @@
 import { buildStockOutputJs } from "./stock-analysis-js.js";
 
 const downloadLinkEl = document.getElementById("downloadLink");
+const weekMonthDownloadLinkEl = document.getElementById("weekMonthDownloadLink");
 const vizPanelEl = document.getElementById("vizPanel");
 
 const runBtn = document.getElementById("runBtn");
@@ -106,19 +107,22 @@ function stockSeriesLabel() {
   return t(vizState.stockMode === "total" ? "totalStock" : "availableStock");
 }
 
-function setModeDownloads(availableBytes, totalBytes) {
+function setModeDownloads(availableBytes, totalBytes, availableWeekMonthBytes, totalWeekMonthBytes) {
   for (const item of Object.values(vizState.modeDownloads || {})) {
     if (item?.url) URL.revokeObjectURL(item.url);
+    if (item?.weekMonthUrl) URL.revokeObjectURL(item.weekMonthUrl);
   }
   const now = new Date();
   const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
-  const makeItem = (bytes, suffix) => ({
+  const makeItem = (bytes, weekMonthBytes, suffix) => ({
     url: URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })),
     fileName: `Stock_${suffix}_${dateStamp}.xlsx`,
+    weekMonthUrl: URL.createObjectURL(new Blob([weekMonthBytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })),
+    weekMonthFileName: `Stock_${suffix}_${dateStamp}_WeekMonth.xlsx`,
   });
   vizState.modeDownloads = {
-    available: makeItem(availableBytes, "Available"),
-    total: makeItem(totalBytes, "Total"),
+    available: makeItem(availableBytes, availableWeekMonthBytes, "Available"),
+    total: makeItem(totalBytes, totalWeekMonthBytes, "Total"),
   };
 }
 
@@ -129,6 +133,10 @@ function showModeDownload(mode) {
   downloadLinkEl.download = item.fileName;
   downloadLinkEl.textContent = t("download", { file: item.fileName });
   downloadLinkEl.style.display = "inline-block";
+  weekMonthDownloadLinkEl.href = item.weekMonthUrl;
+  weekMonthDownloadLinkEl.download = item.weekMonthFileName;
+  weekMonthDownloadLinkEl.textContent = t("download", { file: item.weekMonthFileName });
+  weekMonthDownloadLinkEl.style.display = "inline-block";
 }
 
 const SOURCE_TAG = {
@@ -247,11 +255,15 @@ function setStatus(key, params = {}) {
 function resetDownloadLink() {
   for (const item of Object.values(vizState.modeDownloads || {})) {
     if (item?.url) URL.revokeObjectURL(item.url);
+    if (item?.weekMonthUrl) URL.revokeObjectURL(item.weekMonthUrl);
   }
   vizState.modeDownloads = {};
   downloadLinkEl.style.display = "none";
   downloadLinkEl.removeAttribute("href");
   downloadLinkEl.removeAttribute("download");
+  weekMonthDownloadLinkEl.style.display = "none";
+  weekMonthDownloadLinkEl.removeAttribute("href");
+  weekMonthDownloadLinkEl.removeAttribute("download");
 }
 
 function escapeHtml(text) {
@@ -1976,11 +1988,13 @@ run(
 
     const outputBytes = pyodide.FS.readFile(outputPath);
     const totalOutputBytes = pyodide.FS.readFile(totalOutputPath);
+    const weekMonthOutputBytes = pyodide.FS.readFile("/work/stock_output_WeekMonth.xlsx");
+    const totalWeekMonthOutputBytes = pyodide.FS.readFile("/work/stock_total_output_WeekMonth.xlsx");
 
     const now = new Date();
     const fileName = `Stock_${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}.xlsx`;
 
-    setModeDownloads(outputBytes, totalOutputBytes);
+    setModeDownloads(outputBytes, totalOutputBytes, weekMonthOutputBytes, totalWeekMonthOutputBytes);
     await uploadGeneratedStock(outputBytes, fileName);
 
     setStatus("generatedBuilding");
@@ -2053,7 +2067,7 @@ async function runJavascriptAnalysis() {
 
     const now = new Date();
     const fileName = `Stock_${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}.xlsx`;
-    setModeDownloads(result.outputBytes, totalResult.outputBytes);
+    setModeDownloads(result.outputBytes, totalResult.outputBytes, result.weekMonthOutputBytes, totalResult.weekMonthOutputBytes);
     await uploadGeneratedStock(result.outputBytes, fileName);
 
     applyModePayloads({ available: result.visualization, total: totalResult.visualization }, "available");
@@ -2224,6 +2238,9 @@ window.addEventListener("app-language-change", () => {
   refreshFilterSummaries();
   if (downloadLinkEl.download) {
     downloadLinkEl.textContent = t("download", { file: downloadLinkEl.download });
+  }
+  if (weekMonthDownloadLinkEl.download) {
+    weekMonthDownloadLinkEl.textContent = t("download", { file: weekMonthDownloadLinkEl.download });
   }
   if (vizPanelEl.style.display !== "none" && vizState.rows.length) {
     try {

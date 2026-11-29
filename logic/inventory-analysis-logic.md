@@ -156,13 +156,14 @@ SKU 满足以下任一条件即保留：
 输出 Sheet 为：
 
 ```text
+TCL MW
+SunPower MW
 NL_PV
 FR_PV
 UK_PV
 ES_PV
 IT_PV
-TCL MW
-SunPower MW
+Conso
 ESS+HP Stock
 PV Stock in CN
 ESS Stock in CN
@@ -172,6 +173,10 @@ Removed SKU
 ```
 
 `MW` 和 `_Transit Source Map` 为系统内部 Sheet，保留但隐藏；前者用于品牌 MW 汇总，后者用于网页恢复 DSP、ODP 和 MIXED 来源。
+
+`Conso` 按 NL、FR、UK、ES、IT 的顺序合并五个国家 PV Sheet 的明细，保留 WH 区分国家，沿用国家 PV 的列、样式和 Location 默认隐藏设置，不跨国家合并 SKU。
+
+可用库存和总库存各生成两个导出版本。原日期版保留每日到货列及月汇总；`_WeekMonth.xlsx` 版保留全部 Sheet，仅将国家 PV、Conso 和 ESS+HP Stock 的每日到货列汇总为 ISO 周（周一至周日，表头如 `2026-W49`），并保留按日历月汇总的 `2026-12 Total` 列。周与月分别统计同一批到货数量，不能相加；跨月周计入同一 ISO 周，各到货仍按实际日期归属月份。其他 Sheet、库存数量和扣减口径不变。网页随库存口径切换同时提供两版下载链接。
 
 国家 PV Sheet 先按 `Brand` 降序、再在同一品牌内部按 `Bin` 数值升序显示；`Location` 列保留数据但默认隐藏。`ESS+HP Stock` 按国家 `WH` 和 `SKU` 合并为一行，并在 `Location` 中合并标记来源。国家 PV、`ESS+HP Stock`、`TCL MW` 和 `SunPower MW` 不保留 `Removed list` 记录，也不显示 `Source` 列；`Removed SKU` 审计页仍保留这些记录及来源标记。
 

@@ -31,10 +31,11 @@ PV_STOCK_COUNTRIES = ["NL", "FR", "UK", "ES", "IT"]
 MW_SHEET_NAME = "MW"
 SUNPOWER_MW_SHEET_NAME = "SunPower MW"
 TCL_MW_SHEET_NAME = "TCL MW"
+CONSO_SHEET_NAME = "Conso"
 ALLOCATION_DEDUCTION_SHEET_NAME = "Allocation Deduction"
 OUTPUT_SHEET_NAMES = [*[f"{country}_PV" for country in PV_STOCK_COUNTRIES], "ESS+HP Stock", MW_SHEET_NAME]
 CURRENT_OUTPUT_SHEET_NAMES = [
-    *[f"{country}_PV" for country in PV_STOCK_COUNTRIES], TCL_MW_SHEET_NAME, SUNPOWER_MW_SHEET_NAME,
+    TCL_MW_SHEET_NAME, SUNPOWER_MW_SHEET_NAME, *[f"{country}_PV" for country in PV_STOCK_COUNTRIES], CONSO_SHEET_NAME,
     "ESS+HP Stock", "PV Stock in CN", "ESS Stock in CN", "Allocation Deduction", "To be allocated", "Removed SKU",
 ]
 EXCLUDED_ESS_HP_FAMILIES = {"AC CHARGER", "CELLS", "MARKETING"}
@@ -1224,7 +1225,7 @@ def write_output_sheet_v2(
         "stock", "PV Stock", UNMATCHED_SHEET_NAME, "_stock_build",
         *OUTPUT_SHEET_NAMES, MW_SHEET_NAME, "MW Summary", SUNPOWER_MW_SHEET_NAME, TCL_MW_SHEET_NAME,
         ALLOCATION_DEDUCTION_SHEET_NAME, *[f"PV Stock {country}" for country in PV_STOCK_COUNTRIES],
-        ALLOC_SHEET_NAME, TRANSIT_SOURCE_SHEET_NAME, "Domestic Stock",
+        ALLOC_SHEET_NAME, TRANSIT_SOURCE_SHEET_NAME, "Domestic Stock", CONSO_SHEET_NAME,
         *DOMESTIC_DETAIL_SHEET_NAMES, *LEGACY_DOMESTIC_DETAIL_SHEET_NAMES,
     }
     for name in list(wb.sheetnames):
@@ -1515,7 +1516,7 @@ def write_output_sheet_v2(
         hide_location: bool = False,
     ) -> None:
         ws = wb.create_sheet(name)
-        compact_transit = name in {*[f"{country}_PV" for country in PV_STOCK_COUNTRIES], "ESS+HP Stock"}
+        compact_transit = name in {*[f"{country}_PV" for country in PV_STOCK_COUNTRIES], CONSO_SHEET_NAME, "ESS+HP Stock"}
         stock_output_sheets.append(ws)
         output_transit_headers = (
             [d_header for d_header in transit_headers if any(
@@ -1594,6 +1595,7 @@ def write_output_sheet_v2(
         if normalize_lower(record.get("Source")) != REMOVED_SKU_MARK.lower()
     ]
     unmatched = [record for record in records if normalize_text(record.get("Source"))]
+    conso_records = []
     for country in PV_STOCK_COUNTRIES:
         country_records = aggregate_pv([
             record for record in visible_records
@@ -1607,6 +1609,8 @@ def write_output_sheet_v2(
         country_records.sort(key=lambda record: safe_float(record.get("Bin")))
         country_records.sort(key=lambda record: normalize_text(record.get("Brand")).casefold(), reverse=True)
         write_stock_sheet(f"{country}_PV", country_records, include_source=False, hide_location=True)
+        conso_records.extend(country_records)
+    write_stock_sheet(CONSO_SHEET_NAME, conso_records, include_source=False, hide_location=True)
     ess_records = [
         record for record in visible_records
         if not normalize_upper_category(record.get("Category")).startswith("PV")
@@ -1974,9 +1978,10 @@ def write_output_sheet_v2(
                 format_numeric_cell(ws_alloc.cell(row=row_number, column=column_number))
 
     visible_sheet_order = [
-        *[f"{country}_PV" for country in PV_STOCK_COUNTRIES],
         TCL_MW_SHEET_NAME,
         SUNPOWER_MW_SHEET_NAME,
+        *[f"{country}_PV" for country in PV_STOCK_COUNTRIES],
+        CONSO_SHEET_NAME,
         "ESS+HP Stock",
         *DOMESTIC_DETAIL_SHEET_NAMES,
         ALLOCATION_DEDUCTION_SHEET_NAME,
@@ -2075,6 +2080,66 @@ def write_output_sheet_v2(
     }
 
 
+def write_week_month_output(stock_path: Path) -> Path:
+    """Keep the daily workbook and export stock detail arrivals by ISO week/month."""
+    output_path = stock_path.with_name(f"{stock_path.stem}_WeekMonth{stock_path.suffix}")
+    wb = load_workbook(stock_path)
+    for name in [*[f"{country}_PV" for country in PV_STOCK_COUNTRIES], CONSO_SHEET_NAME, "ESS+HP Stock"]:
+        if name not in wb.sheetnames:
+            continue
+        ws = wb[name]
+        daily_columns = []
+        monthly_columns = []
+        for cell in ws[1]:
+            header = normalize_text(cell.value)
+            if header.endswith(" Total"):
+                monthly_columns.append((cell.column, header))
+            elif len(header.split(".")) == 3:
+                try:
+                    arrival = datetime.strptime(header, "%Y.%m.%d").date()
+                except ValueError:
+                    continue
+                iso_year, iso_week, _ = arrival.isocalendar()
+                daily_columns.append((cell.column, f"{iso_year:04d}-W{iso_week:02d}"))
+        if not daily_columns:
+            continue
+        weeks = list(dict.fromkeys(week for _, week in daily_columns))
+        first_column = daily_columns[0][0]
+        output_headers = weeks + [header for _, header in monthly_columns]
+        output_rows = []
+        row_styles = []
+        for row_number in range(1, ws.max_row + 1):
+            row_styles.append(copy(ws.cell(row_number, first_column)._style))
+            if row_number == 1:
+                output_rows.append(output_headers)
+                continue
+            totals = dict.fromkeys(weeks, 0.0)
+            for column, week in daily_columns:
+                totals[week] += safe_float(ws.cell(row_number, column).value)
+            output_rows.append([
+                *[round(totals[week], 3) for week in weeks],
+                *[ws.cell(row_number, column).value for column, _ in monthly_columns],
+            ])
+        for column in range(first_column, ws.max_column + 1):
+            letter = ws.cell(1, column).column_letter
+            if letter in ws.column_dimensions:
+                del ws.column_dimensions[letter]
+        ws.delete_cols(first_column, ws.max_column - first_column + 1)
+        for row_number, values in enumerate(output_rows, 1):
+            for offset, value in enumerate(values):
+                cell = ws.cell(row_number, first_column + offset, value)
+                cell._style = copy(row_styles[row_number - 1])
+                if row_number > 1:
+                    format_numeric_cell(cell)
+        for offset in range(len(output_headers)):
+            letter = ws.cell(1, first_column + offset).column_letter
+            ws.column_dimensions[letter].width = 12 if offset < len(weeks) else 14
+        ws.auto_filter.ref = f"A1:{ws.cell(ws.max_row, first_column + len(output_headers) - 1).coordinate}"
+    wb.save(output_path)
+    wb.close()
+    return output_path
+
+
 def run(
     inventory_path: Path,
     stock_path: Path,
@@ -2156,6 +2221,7 @@ def run(
         start_date=transit_start_date,
         end_date=transit_end_date,
     )
+    week_month_path = write_week_month_output(stock_path)
     visualization_path = stock_path.with_name(
         "stock_vis_total.json" if normalized_stock_mode == "total" else "stock_vis_available.json"
     )
@@ -2165,6 +2231,7 @@ def run(
     )
 
     print(f"Done: wrote {stock_path} -> sheets {', '.join(CURRENT_OUTPUT_SHEET_NAMES)}")
+    print(f"Week/month workbook: {week_month_path}")
     print(f"Inventory grouped rows: {len(inventory_rows)}")
     print(f"SKU mapping sheet: {resolved_sku_sheet}")
     if daily_supply_plan_path:
@@ -2184,6 +2251,7 @@ def run(
     log_lines: list[str] = [
         f"Run time: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
         f"Output workbook: {stock_path}",
+        f"Week/month workbook: {week_month_path}",
         f"Output sheets: {', '.join(CURRENT_OUTPUT_SHEET_NAMES)}",
         f"Inventory grouped rows: {len(inventory_rows)}",
         f"SKU mapping sheet: {resolved_sku_sheet}",
