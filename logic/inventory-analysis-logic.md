@@ -129,13 +129,13 @@ NL_PV / FR_PV / UK_PV / ES_PV / IT_PV / ESS+HP Stock / Removed SKU
 Inventory Stock + Daily Supply Plan Transit
 ```
 
-`PV Stock in CN` 和 `ESS Stock in CN` 分别逐行导出 `PV SUPPLY DATA` 和 `ESS SUPPLY DATA` 的订单明细，列顺序参考 `Stock_Available_20261123.xlsx`。
+`PV Stock in CN` 和 `ESS Stock in CN` 分别逐行导出 `PV SUPPLY DATA` 和 `ESS SUPPLY DATA` 的订单明细，列顺序参考 `Stock_Available_20261123.xlsx`，并补充 ODP 的 `ALLOCATION Planning`：PV 放在 New Ark PO Type 后、PRODUCT TYPE 前；ESS 放在 CHANNEL 后、New Ark SKU 前，读取同名源列原值。
 
 - 仅保留 `POPV` 为空、`New Ark PO Type` 去空格并忽略大小写后不为 `Offshore` 的订单。没有 `POPV` 表头时使用 `SPTN-PVHK New Ark PO#`；有同名表头时优先使用 `POPV`。
 - 排除 Quantity 为 0 的订单；保留源表顺序与每条非零数量订单，不合并、不按仓库、港口、Allocation Planning 或分析日期区间筛选。无 TCL REFERENCE 且无 SKU 的空白/非订单行不导出。
 - `Arriving Month` / `Arrive month` 按有效的 `ETA Update`、`ETA On S/O` 顺序取月份，均无日期则留空。其余字段读取同名源列，缺失字段留空，日期和数量保留为可排序的 Excel 值。
-- PV 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark PO Type, PRODUCT TYPE, New Ark SKU, Model, Connector, Cable Length, WATT, QUANTITY, MW, PALLETS, CONTAINERS, STATUS, PORT OF LOADING, POL, PORT DESTINATION, ETD On S/O, ETA On S/O, Arriving Month, ODP ETA Port`。
-- ESS 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark SKU, Product Type, Model, QUANTITY, CONTAINERS, STATUS, POL, PORT DESTINATION, ETD Update, ETA Update, Arrive month, ODP ETA Port`。
+- PV 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark PO Type, ALLOCATION Planning, PRODUCT TYPE, New Ark SKU, Model, Connector, Cable Length, WATT, QUANTITY, MW, PALLETS, CONTAINERS, STATUS, PORT OF LOADING, POL, PORT DESTINATION, ETD On S/O, ETA On S/O, Arriving Month, ODP ETA Port`。
+- ESS 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, ALLOCATION Planning, New Ark SKU, Product Type, Model, QUANTITY, CONTAINERS, STATUS, POL, PORT DESTINATION, ETD Update, ETA Update, Arrive month, ODP ETA Port`。
 - JS 默认引擎与 Python 备用引擎一致，日维度及周/月维度导出均包含这两张明细表。未上传 ODP 时仅保留表头。
 
 Family 为 `AC Charger`、`Cells`、`Marketing` 的数据既不导出到库存结果 Sheet，也不进入网页可视化、网页筛选项或总库存概览。
@@ -216,6 +216,8 @@ Stock
 ```text
 WH | Location | Brand | Family | Model | SKU | MOQ | Available QTY | Stock
 ```
+
+`ESS+HP Stock` 明细下方空两行，在 B:D 列追加 `Model | WH | Available QTY` 汇总。数据只来自上方实际导出的明细数量，按 Model、WH 合并；Model 和 WH 升序排列，同一 Model 只在第一条仓库行显示名称。每个 Model 末尾追加 `Model Total`，最后追加 `Grand Total`，并使用不同底色和加粗区分小计、总计。明细区的筛选范围不包含汇总；日维度及周/月版本都保留相同汇总，周/月转换只处理上方明细的在途列。
 
 后面追加生成日期范围内的每日 DSP 在途列，表头格式为 `YYYY.M.D`。
 

@@ -3,6 +3,12 @@
     "portal_subtitle":  "Choose a module to open the analysis page.",
     "modules":  [
                     {
+                        "name": "PSI Management",
+                        "desc": "Generate financial-stock-based PSI templates with supply, demand and monthly reconciliation.",
+                        "url": "./modules/psi/psi-management.html",
+                        "badge": "Inventory Planning"
+                    },
+                    {
                         "name":  "Sales Change Analysis (Web)",
                         "desc":  "Upload Order details and view KPI + A/B/C/D/E sales analysis pages (non-Streamlit).",
                         "url":  "./modules/sales/sales-change-analysis.html",

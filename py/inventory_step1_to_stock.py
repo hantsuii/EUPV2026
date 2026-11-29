@@ -53,8 +53,8 @@ UNMATCHED_SHEET_NAME = "Removed SKU"
 DOMESTIC_DETAIL_SHEET_NAMES = ["PV Stock in CN", "ESS Stock in CN"]
 LEGACY_DOMESTIC_DETAIL_SHEET_NAMES = ["Domestic Stock PV", "Domestic Stock ESS"]
 CN_STOCK_COLUMNS = {
-    "PV": ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark PO Type", "PRODUCT TYPE", "New Ark SKU", "Model", "Connector", "Cable Length", "WATT", "QUANTITY", "MW", "PALLETS", "CONTAINERS", "STATUS", "PORT OF LOADING", "POL", "PORT DESTINATION", "ETD On S/O", "ETA On S/O", "Arriving Month", "ODP ETA Port"],
-    "ESS": ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark SKU", "Product Type", "Model", "QUANTITY", "CONTAINERS", "STATUS", "POL", "PORT DESTINATION", "ETD Update", "ETA Update", "Arrive month", "ODP ETA Port"],
+    "PV": ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark PO Type", "ALLOCATION Planning", "PRODUCT TYPE", "New Ark SKU", "Model", "Connector", "Cable Length", "WATT", "QUANTITY", "MW", "PALLETS", "CONTAINERS", "STATUS", "PORT OF LOADING", "POL", "PORT DESTINATION", "ETD On S/O", "ETA On S/O", "Arriving Month", "ODP ETA Port"],
+    "ESS": ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "ALLOCATION Planning", "New Ark SKU", "Product Type", "Model", "QUANTITY", "CONTAINERS", "STATUS", "POL", "PORT DESTINATION", "ETD Update", "ETA Update", "Arrive month", "ODP ETA Port"],
 }
 CN_STOCK_DATE_COLUMNS = {"etd on s/o", "eta on s/o", "etd update", "eta update", "odp eta port"}
 CN_STOCK_NUMBER_COLUMNS = {"watt", "quantity", "mw", "pallets", "containers"}
@@ -129,6 +129,50 @@ def normalize_text(value: Any) -> str:
 
 def normalize_lower(value: Any) -> str:
     return normalize_text(value).lower()
+
+
+def append_ess_model_summary(ws) -> None:
+    headers = [cell.value for cell in ws[1]]
+    model_column, wh_column, qty_column = (headers.index(name) + 1 for name in ("Model", "WH", "Available QTY"))
+    by_model = defaultdict(lambda: defaultdict(float))
+    detail_end = ws.max_row
+    for row_number in range(2, detail_end + 1):
+        model = normalize_text(ws.cell(row_number, model_column).value) or "(Blank)"
+        wh = normalize_text(ws.cell(row_number, wh_column).value)
+        by_model[model][wh] += safe_float(ws.cell(row_number, qty_column).value)
+
+    def append_row(model, warehouse, quantity, fill=None, bold=False):
+        ws.append([None, model, warehouse, quantity])
+        for column in range(2, 5):
+            cell = ws.cell(ws.max_row, column)
+            if bold:
+                cell.font = Font(bold=True)
+            if fill:
+                cell.fill = PatternFill(fill_type="solid", fgColor=fill)
+        format_numeric_cell(ws.cell(ws.max_row, 4))
+
+    # Two blank rows separate this summary from the filterable detail table.
+    ws.cell(detail_end + 3, 2, "Model")
+    ws.cell(detail_end + 3, 3, "WH")
+    ws.cell(detail_end + 3, 4, "Available QTY")
+    for column in range(2, 5):
+        cell = ws.cell(detail_end + 3, column)
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill(fill_type="solid", fgColor="D9EAF7")
+    grand_total = 0.0
+    for model in sorted(by_model, key=str.casefold):
+        model_total = 0.0
+        for index, wh in enumerate(sorted(by_model[model], key=str.casefold)):
+            quantity = by_model[model][wh]
+            append_row(model if index == 0 else None, wh, round(quantity, 3))
+            if index == 0:
+                ws.cell(ws.max_row, 2).font = Font(bold=True)
+            model_total += quantity
+        append_row(f"{model} Total", None, round(model_total, 3), "EAF2F8", True)
+        grand_total += model_total
+    append_row("Grand Total", None, round(grand_total, 3), "B4C7E7", True)
+    ws.column_dimensions["B"].width = max(ws.column_dimensions["B"].width or 0, 34)
+    ws.column_dimensions["D"].width = max(ws.column_dimensions["D"].width or 0, 18)
 
 
 def natural_text_key(value: Any) -> tuple:
@@ -2115,6 +2159,8 @@ def write_output_sheet_v2(
             for row_number in range(2, ws_alloc.max_row + 1):
                 format_numeric_cell(ws_alloc.cell(row=row_number, column=column_number))
 
+    append_ess_model_summary(wb["ESS+HP Stock"])
+
     visible_sheet_order = [
         TCL_MW_SHEET_NAME,
         SUNPOWER_MW_SHEET_NAME,
@@ -2226,6 +2272,12 @@ def write_week_month_output(stock_path: Path) -> Path:
         if name not in wb.sheetnames:
             continue
         ws = wb[name]
+        detail_end = ws.max_row
+        if name == "ESS+HP Stock":
+            for row_number in range(2, ws.max_row + 1):
+                if all(cell.value in (None, "") for cell in ws[row_number]):
+                    detail_end = row_number - 1
+                    break
         daily_columns = []
         monthly_columns = []
         for cell in ws[1]:
@@ -2246,7 +2298,7 @@ def write_week_month_output(stock_path: Path) -> Path:
         output_headers = weeks + [header for _, header in monthly_columns]
         output_rows = []
         row_styles = []
-        for row_number in range(1, ws.max_row + 1):
+        for row_number in range(1, detail_end + 1):
             row_styles.append(copy(ws.cell(row_number, first_column)._style))
             if row_number == 1:
                 output_rows.append(output_headers)
@@ -2272,7 +2324,7 @@ def write_week_month_output(stock_path: Path) -> Path:
         for offset in range(len(output_headers)):
             letter = ws.cell(1, first_column + offset).column_letter
             ws.column_dimensions[letter].width = 12 if offset < len(weeks) else 14
-        ws.auto_filter.ref = f"A1:{ws.cell(ws.max_row, first_column + len(output_headers) - 1).coordinate}"
+        ws.auto_filter.ref = f"A1:{ws.cell(detail_end, first_column + len(output_headers) - 1).coordinate}"
     wb.save(output_path)
     wb.close()
     return output_path

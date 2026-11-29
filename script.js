@@ -16,6 +16,10 @@ const UI = {
 };
 
 const MODULE_I18N = {
+  "./modules/psi/psi-management.html": {
+    zh: { name:"PSI 管理", desc:"以财务库存为基准，生成国家 PSI 模板，滚动计算供给、消耗与月底对账。", badge:"库存计划" },
+    en: { name:"PSI Management", desc:"Generate country PSI templates from financial stock, with rolling supply, demand and month-end reconciliation.", badge:"Inventory Planning" }, icon:"boxes", accent:"teal"
+  },
   "./modules/sales/sales-change-analysis.html": {
     zh: { name:"销售分析看板", desc:"追踪销售、目标达成、ASP 与产品结构趋势。", badge:"交互分析" },
     en: { name:"Sales Analytics", desc:"Track sales, target achievement, ASP, and product-mix trends.", badge:"Interactive" }, icon:"chart", accent:"blue"

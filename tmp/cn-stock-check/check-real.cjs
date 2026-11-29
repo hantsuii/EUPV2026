@@ -13,8 +13,9 @@ vm.runInThisContext(fs.readFileSync(path.join(root, 'modules/stock/stock-analysi
   const reference = XLSX.read(fs.readFileSync('C:/Users/nan2.shao/Downloads/Stock_Available_20261123.xlsx'));
   for (const category of ['PV', 'ESS']) {
     const name = `${category} Stock in CN`;
-    const refHeaders = XLSX.utils.sheet_to_json(reference.Sheets[name], {header:1})[0].slice(0, CN_STOCK_COLUMNS[category].length).map(h => h.trim());
-    assert.deepEqual(CN_STOCK_COLUMNS[category], refHeaders);
+    const oldColumns = CN_STOCK_COLUMNS[category].filter(h=>h !== 'ALLOCATION Planning');
+    const refHeaders = XLSX.utils.sheet_to_json(reference.Sheets[name], {header:1})[0].slice(0, oldColumns.length).map(h => h.trim());
+    assert.deepEqual(oldColumns, refHeaders);
   }
   const read = (name) => fs.readFileSync(path.join(root, 'templates', name));
   const output = await buildStockOutputJs({stockTemplateBytes:read('stock_template.xlsx'), inventoryBytes:read('inventory.xlsx'),

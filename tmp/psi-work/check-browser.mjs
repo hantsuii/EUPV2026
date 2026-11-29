@@ -1,0 +1,41 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { chromium } from 'playwright';
+const root=path.resolve(import.meta.dirname,'../..'),out=path.join(root,'outputs/psi-management');
+await fs.mkdir(out,{recursive:true});
+const browser=await chromium.launch({channel:'chrome',headless:true});
+const page=await browser.newPage({viewport:{width:1440,height:1080},acceptDownloads:true});
+const errors=[];page.on('pageerror',error=>errors.push(error.message));
+page.on('console',message=>{if(message.type()==='error')console.log('Browser console:',message.text());});
+await page.goto('http://127.0.0.1:8766/index.html');
+await page.getByRole('heading',{name:'PSI 管理',exact:true}).waitFor();
+await page.locator('a[href="./modules/psi/psi-management.html"]').click();
+await page.waitForFunction(()=>!document.getElementById('generateBtn').disabled);
+await page.locator('#month').fill('2026-11');
+await page.screenshot({path:path.join(out,'module-desktop.png'),fullPage:true});
+let download;
+try{[download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),page.locator('#generateBtn').click()]);}
+catch(error){console.log('Download state:',await page.locator('#status').innerText());await browser.close();throw error;}
+await download.saveAs(path.join(out,'PSI_202611_模板.xlsx'));
+await page.getByText(/模板已生成：5 个国家页/).waitFor();
+console.log('Reference template downloaded:',await page.locator('#status').innerText());
+const checks=await page.evaluate(async()=>{
+ const reference=await(await fetch('./reference-catalog.json')).json();
+ const sample=await PSIApp.buildWorkbook({month:'2026-11',unit:'件',baselineMode:'opening',countryMode:'location',demandMode:'add',rowMode:'blank'},reference);
+ const bytes=Array.from(sample.bytes);return {bytes,names:sample.workbook.worksheets.map(s=>s.name),monthFormula:sample.workbook.worksheets[1].getCell('AG4').value};
+});
+await fs.writeFile(path.join(root,'tmp/psi-work/test-blank.xlsx'),new Uint8Array(checks.bytes));
+console.log('Blank template sheets:',checks.names);
+await page.locator('#month').fill('2027-01');await page.locator('#rowMode').selectOption('blank');
+const [futureDownload]=await Promise.all([page.waitForEvent('download'),page.locator('#generateBtn').click()]);
+await futureDownload.saveAs(path.join(root,'tmp/psi-work/test-year.xlsx'));
+await page.getByRole('button',{name:'EN',exact:true}).click();
+if(await page.title()!=='PSI Management')throw new Error('English page title missing');
+if(!(await page.locator('#status').innerText()).startsWith('Generated'))throw new Error('Status not translated');
+await page.setViewportSize({width:390,height:844});
+await page.screenshot({path:path.join(out,'module-mobile.png'),fullPage:true});
+const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth);
+if(overflow)throw new Error('Page overflows mobile viewport');
+await page.getByRole('button',{name:'中文',exact:true}).click();
+if(errors.length)throw new Error(errors.join('\n'));
+await browser.close();console.log('Browser checks passed: navigation, both downloads, year rollover, language and mobile layout.');

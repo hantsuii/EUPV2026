@@ -43,6 +43,10 @@ python -m http.server 8080
 
 Webhook 优先于邮件。若服务端尚未配置，主页会提供发送到管理员邮箱的邮件链接作为回退。
 
+## PSI 管理模块
+
+入口：`modules/psi/psi-management.html`。一键生成 overview、五个库存国家页和五类标准数据输入页，滚动 12 个月计算 Supply、消耗、月底库存与财务差额。期初采用上月月底财务库存，未来需求采用未出库订单全额加算法预测。当前支持模板生成及在 Excel 标准输入页填数；原始数据自动导入待提供样本后接入。业务规则见 `logic/psi-management.md`。
+
 ## 可用库存分析模块
 
 新增页面：`available-stock-analysis.html`

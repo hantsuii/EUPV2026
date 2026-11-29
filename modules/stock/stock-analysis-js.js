@@ -13,8 +13,8 @@ const STOCK_SHEET_NAMES = [...PV_STOCK_COUNTRIES.map((country) => `${country}_PV
 const DOMESTIC_DETAIL_SHEET_NAMES = ["PV Stock in CN", "ESS Stock in CN"];
 const LEGACY_DOMESTIC_DETAIL_SHEET_NAMES = ["Domestic Stock PV", "Domestic Stock ESS"];
 const CN_STOCK_COLUMNS = {
-  PV: ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark PO Type", "PRODUCT TYPE", "New Ark SKU", "Model", "Connector", "Cable Length", "WATT", "QUANTITY", "MW", "PALLETS", "CONTAINERS", "STATUS", "PORT OF LOADING", "POL", "PORT DESTINATION", "ETD On S/O", "ETA On S/O", "Arriving Month", "ODP ETA Port"],
-  ESS: ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark SKU", "Product Type", "Model", "QUANTITY", "CONTAINERS", "STATUS", "POL", "PORT DESTINATION", "ETD Update", "ETA Update", "Arrive month", "ODP ETA Port"],
+  PV: ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark PO Type", "ALLOCATION Planning", "PRODUCT TYPE", "New Ark SKU", "Model", "Connector", "Cable Length", "WATT", "QUANTITY", "MW", "PALLETS", "CONTAINERS", "STATUS", "PORT OF LOADING", "POL", "PORT DESTINATION", "ETD On S/O", "ETA On S/O", "Arriving Month", "ODP ETA Port"],
+  ESS: ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "ALLOCATION Planning", "New Ark SKU", "Product Type", "Model", "QUANTITY", "CONTAINERS", "STATUS", "POL", "PORT DESTINATION", "ETD Update", "ETA Update", "Arrive month", "ODP ETA Port"],
 };
 const CN_STOCK_DATE_COLUMNS = new Set(["etd on s/o", "eta on s/o", "etd update", "eta update", "odp eta port"]);
 const CN_STOCK_NUMBER_COLUMNS = new Set(["watt", "quantity", "mw", "pallets", "containers"]);
@@ -1060,6 +1060,51 @@ function writeAllocationDeductionWorksheet(workbook, deductions) {
   return ws;
 }
 
+function appendEssModelSummary(ws) {
+  const headers = ws.getRow(1).values;
+  const modelColumn = headers.indexOf("Model"), whColumn = headers.indexOf("WH"), qtyColumn = headers.indexOf("Available QTY");
+  const byModel = new Map();
+  const detailEnd = ws.rowCount;
+  for (let r = 2; r <= detailEnd; r += 1) {
+    const row = ws.getRow(r);
+    const model = normalizeText(row.getCell(modelColumn).value) || "(Blank)";
+    const wh = normalizeText(row.getCell(whColumn).value);
+    if (!byModel.has(model)) byModel.set(model, new Map());
+    addMapNumber(byModel.get(model), wh, safeFloat(row.getCell(qtyColumn).value));
+  }
+  ws.addRow([]);
+  ws.addRow([]);
+  const styleRow = (row, color) => {
+    for (let c = 2; c <= 4; c += 1) {
+      const cell = row.getCell(c);
+      cell.font = { bold: true };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: color } };
+    }
+  };
+  styleRow(ws.addRow([null, "Model", "WH", "Available QTY"]), "FFD9EAF7");
+  let grandTotal = 0;
+  const compare = (a, b) => a.localeCompare(b, undefined, { sensitivity: "base" });
+  for (const [model, warehouses] of [...byModel].sort(([a], [b]) => compare(a, b))) {
+    let modelTotal = 0, first = true;
+    for (const [wh, quantity] of [...warehouses].sort(([a], [b]) => compare(a, b))) {
+      const row = ws.addRow([null, first ? model : null, wh, Number(quantity.toFixed(3))]);
+      if (first) row.getCell(2).font = { bold: true };
+      formatNumericCell(row.getCell(4));
+      modelTotal += quantity;
+      first = false;
+    }
+    const subtotal = ws.addRow([null, `${model} Total`, null, Number(modelTotal.toFixed(3))]);
+    styleRow(subtotal, "FFEAF2F8");
+    formatNumericCell(subtotal.getCell(4));
+    grandTotal += modelTotal;
+  }
+  const total = ws.addRow([null, "Grand Total", null, Number(grandTotal.toFixed(3))]);
+  styleRow(total, "FFB4C7E7");
+  formatNumericCell(total.getCell(4));
+  ws.getColumn(2).width = Math.max(ws.getColumn(2).width || 0, 34);
+  ws.getColumn(4).width = Math.max(ws.getColumn(4).width || 0, 18);
+}
+
 function writeStockWorksheet(workbook, sheetName, records, dateKeys, sourceTags, options = {}) {
   const old = workbook.getWorksheet(sheetName);
   if (old) workbook.removeWorksheet(old.id);
@@ -1153,6 +1198,7 @@ function writeStockWorksheet(workbook, sheetName, records, dateKeys, sourceTags,
     else if (monthHeaders.includes(header)) column.width = 14;
     else column.width = 14;
   });
+  if (sheetName === "ESS+HP Stock") appendEssModelSummary(ws);
   return ws;
 }
 

@@ -28,7 +28,9 @@ wb.close()
 output = Path(__file__).parent / 'python-stock.xlsx'
 copyfile(root / 'templates/stock_template.xlsx', output)
 lookup = stock.build_sku_lookup(output, 'SKU')
+daily_qty, daily_categories = stock.extract_transit_data(root / 'templates/daily_supply_plan.xlsx', date(2026,11,29), date(2027,3,29))
 stock.write_output_sheet_v2(output, stock.extract_inventory_rows(root / 'templates/inventory.xlsx'), lookup,
+                            transit_qty=daily_qty, daily_transit_qty=daily_qty, transit_category=daily_categories,
                             cn_stock_rows=rows, start_date=date(2026,11,29), end_date=date(2027,3,29))
 stock.write_week_month_output(output)
 saved = load_workbook(output, data_only=True)

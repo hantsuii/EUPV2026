@@ -26,6 +26,7 @@ vm.runInContext(source + `
   data.cnStockRows = extractCnStockRows({ getWorksheet: () => ws });
   for (const category of ["PV", "ESS"]) {
     assert.equal(data.cnStockRows[category].length, 4);
+    assert.equal(data.cnStockRows[category][0][CN_STOCK_COLUMNS[category].indexOf("ALLOCATION Planning")], "Non-EU");
     const monthIndex = CN_STOCK_COLUMNS[category].findIndex((h) => /arriv.*month/i.test(h));
     assert.deepEqual(data.cnStockRows[category].map((r) => r[monthIndex]), ["Feb", "Jan", null, "Feb"]);
     assert.equal(data.cnStockRows[category].every((r) => r[CN_STOCK_COLUMNS[category].indexOf("QUANTITY")] !== 0), true);
@@ -50,9 +51,10 @@ vm.runInContext(source + `
           addRow(values) {
             const cells = values.map((value)=>({value}));
             while(columns.length<cells.length) columns.push({});
-            const row = {values, cellCount:cells.length, eachCell(fn){cells.forEach(fn);}, getCell(c){return cells[c-1];}};
+            const row = {values, cellCount:cells.length, eachCell(fn){cells.forEach(fn);}, getCell(c){if(!cells[c-1]) cells[c-1]={value:null};return cells[c-1];}};
             rows.push(row);return row;
-          }, getRow(r){return rows[r-1];}, getCell(r,c){const cell=rows[r-1].getCell(c);cell.address='A'+r;return cell;}
+          }, getRow(r){return rows[r-1];}, getCell(r,c){const cell=rows[r-1].getCell(c);cell.address='A'+r;return cell;},
+          getColumn(c){if(!columns[c-1])columns[c-1]={width:14};return columns[c-1];}
         };sheets.push(sheet);return sheet;
       }
     };
@@ -75,5 +77,14 @@ vm.runInContext(source + `
   orderAndHideOutputWorksheets(orderedWorkbook);
   const orderedNames = orderedWorkbook.worksheets.sort((a,b)=>a.orderNo-b.orderNo).map(s=>s.name);
   assert.equal(orderedNames.indexOf('Conso')+1,orderedNames.indexOf('NL_PV'));
+  const summarySheet = fakeWorkbook().addWorksheet('ESS+HP Stock');
+  summarySheet.addRow(['WH','Model','Available QTY']);
+  summarySheet.getRow(1).values = [undefined,'WH','Model','Available QTY'];
+  [['NL','Alpha',5],['FR','Alpha',2],['NL','Alpha',3],['UK','Beta',1]].forEach(r=>summarySheet.addRow(r));
+  appendEssModelSummary(summarySheet);
+  assert.equal(summarySheet.getRow(8).values[1],'Model');
+  const summaryValues=[];
+  for(let r=9;r<=summarySheet.rowCount;r++) summaryValues.push([2,3,4].map(c=>summarySheet.getRow(r).getCell(c).value));
+  assert.deepEqual(summaryValues,[['Alpha','FR',2],[null,'NL',8],['Alpha Total',null,10],['Beta','UK',1],['Beta Total',null,1],['Grand Total',null,11]]);
 `, context);
 console.log("CN filtering, brand MW sorting and worksheet ordering tests passed");
