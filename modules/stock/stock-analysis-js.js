@@ -662,6 +662,7 @@ function extractCnStockRows(workbook) {
     if (missing.length) throw localizedError("missingColumns", { sheet: sheetName, columns: missing.join(", ") });
     for (const row of rows) {
       if (normalizeText(row[index[popvKey]]) || normalizeLower(row[index["new ark po type"]]) === "offshore") continue;
+      if (safeFloat(row[index.quantity]) === 0) continue;
       if (!normalizeText(row[index["tcl reference"]]) && !normalizeText(row[index["new ark sku"]])) continue;
       result[category].push(mapCnStockRow(row, index, category));
     }
@@ -1303,21 +1304,16 @@ function writeBrandMwWorksheet(workbook, mwGroups, monthOrder, brandName, sheetN
   const detailHeaderRow = ws.addRow(detailHeaders);
   const subtotalRows = [];
   const byWarehouse = new Map();
-  const itemSort = (a, b) => sortByFields(["Family"])(a, b)
-    || safeFloat(a.Bin) - safeFloat(b.Bin)
-    || sortByFields(["WH", "Model", "Connector", "CableLength"])(a, b);
+  const itemSort = (a, b) => safeFloat(a.Bin) - safeFloat(b.Bin)
+    || sortByFields(["Model", "Family", "Connector", "CableLength"])(a, b);
   for (const item of [...detailGroups.values()].sort(itemSort)) {
     if (!byWarehouse.has(item.WH)) byWarehouse.set(item.WH, []);
     byWarehouse.get(item.WH).push(item);
   }
   const sortedWarehouses = [...byWarehouse.entries()].sort((a, b) => {
-    const binsA = a[1].map((item) => safeFloat(item.Bin)).filter((value) => value > 0);
-    const binsB = b[1].map((item) => safeFloat(item.Bin)).filter((value) => value > 0);
-    const minBinA = binsA.length ? Math.min(...binsA) : 0;
-    const minBinB = binsB.length ? Math.min(...binsB) : 0;
     const totalA = a[1].reduce((sum, item) => sum + safeFloat(item.TotalMW), 0);
     const totalB = b[1].reduce((sum, item) => sum + safeFloat(item.TotalMW), 0);
-    return minBinA - minBinB || totalB - totalA || a[0].localeCompare(b[0]);
+    return totalB - totalA || a[0].localeCompare(b[0]);
   });
   const warehouseSummaries = sortedWarehouses.map(([wh, items]) => {
     const subtotal = { StockMW: 0, TotalMW: 0, Monthly: new Map() };
@@ -1491,8 +1487,8 @@ function orderAndHideOutputWorksheets(workbook) {
   const visibleOrder = [
     TCL_MW_SHEET_NAME,
     SUNPOWER_MW_SHEET_NAME,
-    ...STOCK_SHEET_NAMES.slice(0, PV_STOCK_COUNTRIES.length),
     CONSO_SHEET_NAME,
+    ...STOCK_SHEET_NAMES.slice(0, PV_STOCK_COUNTRIES.length),
     "ESS+HP Stock",
     ...DOMESTIC_DETAIL_SHEET_NAMES,
     ALLOCATION_DEDUCTION_SHEET_NAME,
@@ -1722,8 +1718,9 @@ export async function buildStockOutputJs({
     templateWorkbook,
     "ESS+HP Stock",
     aggregatedEssRecords.sort((a, b) => (
-      compareText(a.WH, b.WH)
+      compareText(a.Family, b.Family)
       || compareText(a.Model, b.Model)
+      || compareText(a.WH, b.WH)
       || compareText(a.SKU, b.SKU)
       || compareText(a.Source, b.Source)
     )),

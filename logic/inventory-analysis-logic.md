@@ -132,7 +132,7 @@ Inventory Stock + Daily Supply Plan Transit
 `PV Stock in CN` 和 `ESS Stock in CN` 分别逐行导出 `PV SUPPLY DATA` 和 `ESS SUPPLY DATA` 的订单明细，列顺序参考 `Stock_Available_20261123.xlsx`。
 
 - 仅保留 `POPV` 为空、`New Ark PO Type` 去空格并忽略大小写后不为 `Offshore` 的订单。没有 `POPV` 表头时使用 `SPTN-PVHK New Ark PO#`；有同名表头时优先使用 `POPV`。
-- 保留源表顺序与每条订单，不合并、不按数量、仓库、港口、Allocation Planning 或分析日期区间筛选。无 TCL REFERENCE 且无 SKU 的空白/非订单行不导出。
+- 排除 Quantity 为 0 的订单；保留源表顺序与每条非零数量订单，不合并、不按仓库、港口、Allocation Planning 或分析日期区间筛选。无 TCL REFERENCE 且无 SKU 的空白/非订单行不导出。
 - `Arriving Month` / `Arrive month` 按有效的 `ETA Update`、`ETA On S/O` 顺序取月份，均无日期则留空。其余字段读取同名源列，缺失字段留空，日期和数量保留为可排序的 Excel 值。
 - PV 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark PO Type, PRODUCT TYPE, New Ark SKU, Model, Connector, Cable Length, WATT, QUANTITY, MW, PALLETS, CONTAINERS, STATUS, PORT OF LOADING, POL, PORT DESTINATION, ETD On S/O, ETA On S/O, Arriving Month, ODP ETA Port`。
 - ESS 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark SKU, Product Type, Model, QUANTITY, CONTAINERS, STATUS, POL, PORT DESTINATION, ETD Update, ETA Update, Arrive month, ODP ETA Port`。
@@ -167,12 +167,12 @@ SKU 满足以下任一条件即保留：
 ```text
 TCL MW
 SunPower MW
+Conso
 NL_PV
 FR_PV
 UK_PV
 ES_PV
 IT_PV
-Conso
 ESS+HP Stock
 PV Stock in CN
 ESS Stock in CN
@@ -183,11 +183,11 @@ Removed SKU
 
 `MW` 和 `_Transit Source Map` 为系统内部 Sheet，保留但隐藏；前者用于品牌 MW 汇总，后者用于网页恢复 DSP、ODP 和 MIXED 来源。
 
-`Conso` 按 NL、FR、UK、ES、IT 的顺序合并五个国家 PV Sheet 的明细，保留 WH 区分国家，沿用国家 PV 的列、样式和 Location 默认隐藏设置，不跨国家合并 SKU。
+`Conso` 工作表放在 `NL_PV` 左侧，按 NL、FR、UK、ES、IT 的顺序合并五个国家 PV Sheet 的明细，保留 WH 区分国家，沿用国家 PV 的列、样式和 Location 默认隐藏设置，不跨国家合并 SKU。
 
 可用库存和总库存各生成两个导出版本。原日期版保留每日到货列及月汇总；`_WeekMonth.xlsx` 版保留全部 Sheet，仅将国家 PV、Conso 和 ESS+HP Stock 的每日到货列汇总为 ISO 周（周一至周日，表头如 `2026-W49`），并保留按日历月汇总的 `2026-12 Total` 列。周与月分别统计同一批到货数量，不能相加；跨月周计入同一 ISO 周，各到货仍按实际日期归属月份。其他 Sheet、库存数量和扣减口径不变。网页随库存口径切换同时提供两版下载链接。
 
-国家 PV Sheet 先按 `Brand` 降序、再在同一品牌内部按 `Bin` 数值升序显示；`Location` 列保留数据但默认隐藏。`ESS+HP Stock` 按国家 `WH` 和 `SKU` 合并为一行，并在 `Location` 中合并标记来源。国家 PV、`ESS+HP Stock`、`TCL MW` 和 `SunPower MW` 不保留 `Removed list` 记录，也不显示 `Source` 列；`Removed SKU` 审计页仍保留这些记录及来源标记。
+国家 PV Sheet 先按 `Brand` 降序、再在同一品牌内部按 `Bin` 数值升序显示；`Location` 列保留数据但默认隐藏。`ESS+HP Stock` 按国家 `WH` 和 `SKU` 合并为一行，并在 `Location` 中合并标记来源；整张表按 `Family` 升序、同一 Family 内按 `Model` 升序显示，相同 Model 再按 WH、SKU 排序。国家 PV、`ESS+HP Stock`、`TCL MW` 和 `SunPower MW` 不保留 `Removed list` 记录，也不显示 `Source` 列；`Removed SKU` 审计页仍保留这些记录及来源标记。
 
 `To be allocated` 和 `Removed SKU` 使用统一的表头样式、筛选、首行冻结、列宽和数量格式。
 
@@ -264,7 +264,7 @@ Total MW = Stock MW + 全部 DSP 到货 MW
 WH | Family | Model | Connector | Cable Length | Stock MW | 每月到货 MW | Total MW
 ```
 
-月份直接使用 `MW` 中的月度到货 MW，不重复累计每日或每周列。`All WH Total` 放在所有明细最上方；各仓库区块的 `WH Total` 放在对应仓库明细之前，每个仓库内部先按 `Family` 升序，再在同一 `Family` 内按 `Bin` 数值升序排列。`Bin` 仅用于排序，不在 `TCL MW` 和 `SunPower MW` 中显示。`Total MW` 等于对应明细的 `Stock MW + 全部 DSP 到货 MW`，与 `MW` Sheet 的 `Total MW` 口径一致。
+月份直接使用 `MW` 中的月度到货 MW，不重复累计每日或每周列。`All WH Total` 放在所有明细最上方；国家区块按各自 `Total MW` 合计降序排列，总量相同按国家代码升序。各国家区块的 `WH Total` 放在对应国家明细之前，每个国家内部按 `Bin` 数值升序排列，同 Bin 再按 Model、Family、Connector、Cable Length 升序。`Bin` 仅用于排序，不在 `TCL MW` 和 `SunPower MW` 中显示。`Total MW` 等于对应明细的 `Stock MW + 全部 DSP 到货 MW`，与 `MW` Sheet 的 `Total MW` 口径一致。
 
 ## 11. 网页可视化
 

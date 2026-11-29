@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from calendar import monthrange
 from collections import defaultdict
 from copy import copy, deepcopy
@@ -35,7 +36,7 @@ CONSO_SHEET_NAME = "Conso"
 ALLOCATION_DEDUCTION_SHEET_NAME = "Allocation Deduction"
 OUTPUT_SHEET_NAMES = [*[f"{country}_PV" for country in PV_STOCK_COUNTRIES], "ESS+HP Stock", MW_SHEET_NAME]
 CURRENT_OUTPUT_SHEET_NAMES = [
-    TCL_MW_SHEET_NAME, SUNPOWER_MW_SHEET_NAME, *[f"{country}_PV" for country in PV_STOCK_COUNTRIES], CONSO_SHEET_NAME,
+    TCL_MW_SHEET_NAME, SUNPOWER_MW_SHEET_NAME, CONSO_SHEET_NAME, *[f"{country}_PV" for country in PV_STOCK_COUNTRIES],
     "ESS+HP Stock", "PV Stock in CN", "ESS Stock in CN", "Allocation Deduction", "To be allocated", "Removed SKU",
 ]
 EXCLUDED_ESS_HP_FAMILIES = {"AC CHARGER", "CELLS", "MARKETING"}
@@ -128,6 +129,12 @@ def normalize_text(value: Any) -> str:
 
 def normalize_lower(value: Any) -> str:
     return normalize_text(value).lower()
+
+
+def natural_text_key(value: Any) -> tuple:
+    """Match numeric-aware model ordering used by the browser export."""
+    return tuple((1, int(part)) if part.isdigit() else (0, part.casefold())
+                 for part in re.split(r"(\d+)", normalize_text(value)))
 
 
 def canonical_brand(value: Any) -> str:
@@ -714,7 +721,7 @@ def extract_odp_transit_data(
                 continue
             # Order export has no transit-specific port, warehouse or date filters.
             reference = normalize_text(row[idx["tcl reference"]]) if "tcl reference" in idx else ""
-            if cn_stock_rows is not None and (reference or normalize_text(row[idx["new ark sku"]])):
+            if cn_stock_rows is not None and safe_float(row[idx["quantity"]]) != 0 and (reference or normalize_text(row[idx["new ark sku"]])):
                 cn_stock_rows.setdefault(source_category, []).append(map_cn_stock_row(row, idx, source_category))
             if normalize_lower(row[idx["allocation planning"]]) == "non-eu":
                 continue
@@ -1742,8 +1749,9 @@ def write_output_sheet_v2(
         target["VirtualWarehouse"] = " / ".join(sorted(target["Locations"]))
     ess_records = list(ess_grouped.values())
     ess_records.sort(key=lambda record: (
+        natural_text_key(record.get("Family")),
+        natural_text_key(record.get("Model")),
         normalize_text(record.get("WH")).casefold(),
-        normalize_text(record.get("Model")).casefold(),
         normalize_sku_key(record.get("SKU")),
         normalize_text(record.get("Source")).casefold(),
     ))
@@ -1866,9 +1874,8 @@ def write_output_sheet_v2(
         return sorted(
             grouped_summary.values(),
             key=lambda item: (
-                normalize_text(item.get("Family")),
                 safe_float(item.get("Bin")),
-                *(normalize_text(item.get(field)) for field in ("WH", "Model", "Connector", "CableLength")),
+                *(normalize_text(item.get(field)) for field in ("Model", "Family", "Connector", "CableLength")),
             ),
         )
 
@@ -1884,7 +1891,6 @@ def write_output_sheet_v2(
         sorted_warehouses = sorted(
             by_warehouse.items(),
             key=lambda pair: (
-                min((safe_float(item.get("Bin")) for item in pair[1] if safe_float(item.get("Bin")) > 0), default=0),
                 -sum(safe_float(item.get("TotalMW")) for item in pair[1]),
                 pair[0],
             ),
@@ -2112,8 +2118,8 @@ def write_output_sheet_v2(
     visible_sheet_order = [
         TCL_MW_SHEET_NAME,
         SUNPOWER_MW_SHEET_NAME,
-        *[f"{country}_PV" for country in PV_STOCK_COUNTRIES],
         CONSO_SHEET_NAME,
+        *[f"{country}_PV" for country in PV_STOCK_COUNTRIES],
         "ESS+HP Stock",
         *DOMESTIC_DETAIL_SHEET_NAMES,
         ALLOCATION_DEDUCTION_SHEET_NAME,

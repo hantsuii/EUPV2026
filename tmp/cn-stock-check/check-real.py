@@ -19,6 +19,7 @@ for category in rows:
     independent = [r for r in ws.iter_rows(min_row=2, values_only=True)
                    if (r[idx['tcl reference']] or r[idx['new ark sku']])
                    and not str(r[idx['sptn-pvhk new ark po#']] or '').strip()
+                   and stock.safe_float(r[idx['quantity']]) != 0
                    and str(r[idx['new ark po type']] or '').strip().lower() != 'offshore']
     assert len(rows[category]) == len(independent)
     assert [r[0] for r in rows[category]] == [r[idx['tcl reference']] for r in independent]
@@ -29,6 +30,7 @@ copyfile(root / 'templates/stock_template.xlsx', output)
 lookup = stock.build_sku_lookup(output, 'SKU')
 stock.write_output_sheet_v2(output, stock.extract_inventory_rows(root / 'templates/inventory.xlsx'), lookup,
                             cn_stock_rows=rows, start_date=date(2026,11,29), end_date=date(2027,3,29))
+stock.write_week_month_output(output)
 saved = load_workbook(output, data_only=True)
 for category in rows:
     ws = saved[f'{category} Stock in CN']
