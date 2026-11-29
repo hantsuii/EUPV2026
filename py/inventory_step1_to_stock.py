@@ -51,6 +51,33 @@ TRANSIT_SOURCE_SHEET_NAME = "_Transit Source Map"
 UNMATCHED_SHEET_NAME = "Removed SKU"
 DOMESTIC_DETAIL_SHEET_NAMES = ["PV Stock in CN", "ESS Stock in CN"]
 LEGACY_DOMESTIC_DETAIL_SHEET_NAMES = ["Domestic Stock PV", "Domestic Stock ESS"]
+CN_STOCK_COLUMNS = {
+    "PV": ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark PO Type", "PRODUCT TYPE", "New Ark SKU", "Model", "Connector", "Cable Length", "WATT", "QUANTITY", "MW", "PALLETS", "CONTAINERS", "STATUS", "PORT OF LOADING", "POL", "PORT DESTINATION", "ETD On S/O", "ETA On S/O", "Arriving Month", "ODP ETA Port"],
+    "ESS": ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark SKU", "Product Type", "Model", "QUANTITY", "CONTAINERS", "STATUS", "POL", "PORT DESTINATION", "ETD Update", "ETA Update", "Arrive month", "ODP ETA Port"],
+}
+CN_STOCK_DATE_COLUMNS = {"etd on s/o", "eta on s/o", "etd update", "eta update", "odp eta port"}
+CN_STOCK_NUMBER_COLUMNS = {"watt", "quantity", "mw", "pallets", "containers"}
+
+
+def map_cn_stock_row(row: tuple, idx: dict, category: str) -> list[Any]:
+    def value_for(key):
+        return row[idx[key]] if key in idx else None
+
+    arrival = next((parsed for key in ("eta update", "eta on s/o")
+                    if (parsed := parse_supply_date(value_for(key))) and parsed.year > 1900), None)
+    result = []
+    for header in CN_STOCK_COLUMNS[category]:
+        key = normalize_lower(header)
+        value = value_for(key)
+        if key in {"arriving month", "arrive month"}:
+            value = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][arrival.month - 1] if arrival else None
+        elif key in CN_STOCK_DATE_COLUMNS:
+            parsed = parse_supply_date(value)
+            value = parsed if parsed and parsed.year > 1900 else None
+        elif key in CN_STOCK_NUMBER_COLUMNS and normalize_text(value):
+            value = safe_float(value)
+        result.append(value)
+    return result
 
 SOURCE_INV_DSP = "INV_DSP"
 SOURCE_ODP = "ODP"
@@ -119,8 +146,64 @@ def normalize_sku_key(value: Any) -> str:
     return normalize_text(value).upper()
 
 
-def map_order_warehouse_name(value: Any) -> str | None:
-    return ORDER_WAREHOUSE_NAME_MAP.get(normalize_lower(value))
+def warehouse_mapping_key(value: Any) -> str:
+    return " ".join(normalize_lower(value).split())
+
+
+def lookup_warehouse_country(value: Any, mapping: dict[str, str] | None) -> str | None:
+    if mapping is None:
+        return None
+    key = warehouse_mapping_key(value)
+    if key in mapping:
+        return mapping[key]
+    if key.endswith(")") and "(" in key:
+        return mapping.get(key.rsplit("(", 1)[0].strip())
+    return None
+
+
+def load_warehouse_country_mapping(path: Path) -> dict[str, str]:
+    if not path.is_file():
+        raise FileNotFoundError(f"Warehouse country mapping missing: {path}")
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = wb[wb.sheetnames[0]]
+        rows = ws.iter_rows(values_only=True)
+        idx = build_header_index(list(next(rows, ())))
+        if "virtual warehouse name" not in idx or "country" not in idx:
+            raise ValueError(f"{path.name}: required columns Virtual warehouse name / Country")
+        mapping = {}
+        physical_countries = defaultdict(set)
+        for row_number, row in enumerate(rows, 2):
+            key = warehouse_mapping_key(row[idx["virtual warehouse name"]])
+            country = normalize_text(row[idx["country"]]).upper()
+            if not key and not country:
+                continue
+            if not key or len(country) != 2 or not all("A" <= char <= "Z" for char in country):
+                raise ValueError(f"{path.name} row {row_number}: enter Virtual warehouse name and a two-letter Country code")
+            for column in ["virtual warehouse name", "virtual warehouse code"]:
+                alias = warehouse_mapping_key(row[idx[column]]) if column in idx else ""
+                if not alias:
+                    continue
+                if alias in mapping and mapping[alias] != country:
+                    raise ValueError(f"{path.name}: conflicting countries for {alias}. Update all rows for this warehouse.")
+                mapping[alias] = country
+            for column in ["physical warehouse name", "physical warehouse code"]:
+                alias = warehouse_mapping_key(row[idx[column]]) if column in idx else ""
+                if not alias:
+                    continue
+                physical_countries[alias].add(country)
+                if alias.endswith(")") and "(" in alias:
+                    physical_countries[alias.rsplit("(", 1)[0].strip()].add(country)
+        for alias, countries in physical_countries.items():
+            if alias not in mapping and len(countries) == 1:
+                mapping[alias] = next(iter(countries))
+        return mapping
+    finally:
+        wb.close()
+
+
+def map_order_warehouse_name(value: Any, mapping: dict[str, str] | None = None) -> str | None:
+    return lookup_warehouse_country(value, mapping) if mapping is not None else ORDER_WAREHOUSE_NAME_MAP.get(normalize_lower(value))
 
 
 def is_excluded_ess_hp_family(value: Any) -> bool:
@@ -168,7 +251,10 @@ def build_header_index(headers: list[Any]) -> dict[str, int]:
     return out
 
 
-def map_country_code(sales_org_name: str, physical_warehouse_name: Any = "") -> str:
+def map_country_code(sales_org_name: str, physical_warehouse_name: Any = "", virtual_warehouse_name: Any = "", mapping: dict[str, str] | None = None) -> str:
+    mapped = lookup_warehouse_country(virtual_warehouse_name, mapping) or lookup_warehouse_country(physical_warehouse_name, mapping)
+    if mapped:
+        return mapped
     name = " ".join(normalize_lower(sales_org_name).split())
     physical_warehouse = " ".join(normalize_lower(physical_warehouse_name).split())
     if name == "distributors" and physical_warehouse == "gca marseille fos w31":
@@ -216,14 +302,17 @@ def normalize_upper_category(value: Any) -> str:
     return text
 
 
-def map_transit_wh_code(in_transit_code: Any) -> str | None:
+def map_transit_wh_code(in_transit_code: Any, mapping: dict[str, str] | None = None) -> str | None:
+    mapped = lookup_warehouse_country(in_transit_code, mapping)
+    if mapped:
+        return mapped
     text = normalize_text(in_transit_code).upper()
     if not text:
         return None
 
     for code, wh in WH_CODE_MAP.items():
         if code in text:
-            return wh
+            return lookup_warehouse_country(f"Arrival Plan-{code}", mapping) or lookup_warehouse_country(code, mapping) or wh
     return None
 
 
@@ -363,7 +452,7 @@ def merge_source_tag(curr: str, incoming: str) -> str:
     return SOURCE_MIXED
 
 
-def extract_inventory_rows(inventory_path: Path, stock_mode: str = "available") -> list[dict[str, Any]]:
+def extract_inventory_rows(inventory_path: Path, stock_mode: str = "available", warehouse_mapping: dict[str, str] | None = None) -> list[dict[str, Any]]:
     wb = load_workbook(inventory_path, data_only=True, read_only=True)
     ws = wb[wb.sheetnames[0]]
 
@@ -402,7 +491,7 @@ def extract_inventory_rows(inventory_path: Path, stock_mode: str = "available") 
             continue
 
         stock = safe_float(row[idx[stock_column]])
-        mapped_wh = map_country_code(sales_org_name, physical_warehouse_name)
+        mapped_wh = map_country_code(sales_org_name, physical_warehouse_name, virtual_warehouse_name, warehouse_mapping)
         grouped[(sales_org, virtual_warehouse, category, sku, product_model, mapped_wh)] += stock
 
     wb.close()
@@ -540,6 +629,7 @@ def extract_transit_data(
     start_date: date,
     end_date: date,
     stock_mode: str = "available",
+    warehouse_mapping: dict[str, str] | None = None,
 ) -> tuple[dict[tuple[str, str, str, str, str, str], float], dict[tuple[str, str], str]]:
     wb = load_workbook(daily_supply_plan_path, data_only=True, read_only=True)
     ws = wb[wb.sheetnames[0]]
@@ -562,7 +652,7 @@ def extract_transit_data(
             continue
 
         raw_warehouse = row[idx["in-transit warehouse(code)"]]
-        wh = map_transit_wh_code(raw_warehouse)
+        wh = map_transit_wh_code(raw_warehouse, warehouse_mapping)
         virtual_warehouse = map_transit_virtual_warehouse(raw_warehouse)
         if not wh or not virtual_warehouse:
             continue
@@ -585,6 +675,8 @@ def extract_odp_transit_data(
     odp_master_path: Path,
     start_date: date,
     end_date: date,
+    warehouse_mapping: dict[str, str] | None = None,
+    cn_stock_rows: dict[str, list[list[Any]]] | None = None,
 ) -> tuple[dict[tuple[str, str, str, str, str, str], float], dict[tuple[str, str], str], dict[str, float], list[dict[str, Any]]]:
     wb = load_workbook(odp_master_path, data_only=True, read_only=True)
     transit_qty: dict[tuple[str, str, str, str, str, str], float] = defaultdict(float)
@@ -605,19 +697,25 @@ def extract_odp_transit_data(
         headers = [cell.value for cell in ws[1]]
         idx = build_header_index(headers)
         required = [
-            "sptn-pvhk new ark po#", "new ark po type", "allocation planning", "port destination", "new ark wh",
+            "new ark po type", "allocation planning", "port destination", "new ark wh",
             "new ark sku", "model", "quantity", "eta for new ark update",
         ]
+        popv_key = "popv" if "popv" in idx else "sptn-pvhk new ark po#"
+        required.append(popv_key)
         missing = [h for h in required if h not in idx]
         if missing:
             wb.close()
             raise ValueError(f"{sheet_name} missing columns: {missing}")
 
         for row in ws.iter_rows(min_row=2, values_only=True):
-            if normalize_text(row[idx["sptn-pvhk new ark po#"]]):
+            if normalize_text(row[idx[popv_key]]):
                 continue
             if normalize_lower(row[idx["new ark po type"]]) == "offshore":
                 continue
+            # Order export has no transit-specific port, warehouse or date filters.
+            reference = normalize_text(row[idx["tcl reference"]]) if "tcl reference" in idx else ""
+            if cn_stock_rows is not None and (reference or normalize_text(row[idx["new ark sku"]])):
+                cn_stock_rows.setdefault(source_category, []).append(map_cn_stock_row(row, idx, source_category))
             if normalize_lower(row[idx["allocation planning"]]) == "non-eu":
                 continue
             if normalize_lower(row[idx["port destination"]]) in blocked_destinations:
@@ -627,7 +725,7 @@ def extract_odp_transit_data(
             if not sku:
                 continue
             raw_wh = row[idx["new ark wh"]]
-            wh = map_transit_wh_code(raw_wh)
+            wh = map_transit_wh_code(raw_wh, warehouse_mapping)
             virtual_warehouse = map_transit_virtual_warehouse(raw_wh) or ""
             qty = safe_float(row[idx["quantity"]])
             model = normalize_text(row[idx["model"]])
@@ -674,6 +772,7 @@ def extract_odp_transit_data(
 
 def extract_to_be_allocated_orders(
     order_file_path: Path,
+    warehouse_mapping: dict[str, str] | None = None,
 ) -> tuple[list[Any], list[dict[str, Any]], dict[tuple[str, str], float]]:
     wb = load_workbook(order_file_path, data_only=True, read_only=False)
     ws = wb[wb.sheetnames[0]]
@@ -705,12 +804,12 @@ def extract_to_be_allocated_orders(
         crd = ws.cell(r, idx["crd"] + 1).value
         model = ws.cell(r, idx["model"] + 1).value
         warehouse_name = ws.cell(r, idx["warehouse name"] + 1).value
-        wh = map_order_warehouse_name(warehouse_name) or ""
+        wh = map_order_warehouse_name(warehouse_name, warehouse_mapping) or ""
         crd_date = parse_supply_date(crd)
         eligible_for_deduction = crd_date is not None and crd_date <= deduction_cutoff
         if sku and qty != 0 and not wh:
             wb.close()
-            raise ValueError(f"Unknown Warehouse Name in To be allocated: {normalize_text(warehouse_name) or '(blank)'}")
+            raise ValueError(f"Unknown Warehouse Name in To be allocated: {normalize_text(warehouse_name) or '(blank)'}. Add it to templates/logical_warehouse_list.xlsx (Virtual warehouse name / Country).")
         raw_row = [ws.cell(r, idx[normalize_lower(column)] + 1).value for column in ALLOCATION_EXPORT_COLUMNS]
 
         orders.append(
@@ -1198,6 +1297,7 @@ def write_output_sheet_v2(
     allocated_need: dict[tuple[str, str], float] | None = None,
     start_date: date = None,
     end_date: date = None,
+    cn_stock_rows: dict[str, list[list[Any]]] | None = None,
 ) -> dict[str, Any]:
     """Write the current output contract.
 
@@ -1861,9 +1961,22 @@ def write_output_sheet_v2(
         for row_number in range(2, ws_source.max_row + 1):
             format_numeric_cell(ws_source.cell(row=row_number, column=column_number))
 
-    for sheet_name in DOMESTIC_DETAIL_SHEET_NAMES:
+    for sheet_name, category in zip(DOMESTIC_DETAIL_SHEET_NAMES, ("PV", "ESS")):
         ws_domestic = wb.create_sheet(sheet_name)
-        ws_domestic.append(["SKU", "Model", "Factory", "Quantity", "MW"])
+        ws_domestic.append(CN_STOCK_COLUMNS[category])
+        for values in (cn_stock_rows or {}).get(category, []):
+            ws_domestic.append(values)
+        for column_number, header in enumerate(CN_STOCK_COLUMNS[category], 1):
+            column_letter = ws_domestic.cell(1, column_number).column_letter
+            ws_domestic.column_dimensions[column_letter].width = 34 if header in {"Model", "Product Type", "PRODUCT TYPE"} else 24 if header == "STATUS" else max(16, len(header) + 2)
+            for row_number in range(2, ws_domestic.max_row + 1):
+                cell = ws_domestic.cell(row_number, column_number)
+                if normalize_lower(header) in CN_STOCK_NUMBER_COLUMNS:
+                    format_numeric_cell(cell)
+                if normalize_lower(header) in {"mw", "containers"}:
+                    cell.number_format = "#,##0.######"
+                if normalize_lower(header) in CN_STOCK_DATE_COLUMNS:
+                    cell.number_format = "yyyy-mm-dd"
 
     for name in list(wb.sheetnames):
         if name.lower() in {"legacy mapping product", "sku", "sku mapping", "remove-list"}:
@@ -1886,6 +1999,25 @@ def write_output_sheet_v2(
     stock_band_fill = PatternFill(fill_type="solid", fgColor="F5FAFD")
     blue_line = Side(style="thin", color="5B9BD5")
     strong_blue_line = Side(style="medium", color="4472C4")
+
+    for sheet_name, category in zip(DOMESTIC_DETAIL_SHEET_NAMES, ("PV", "ESS")):
+        ws_cn = wb[sheet_name]
+        ws_cn.row_dimensions[1].height = 32
+        ws_cn.freeze_panes = "A2"
+        ws_cn.auto_filter.ref = ws_cn.dimensions
+        for cell in ws_cn[1]:
+            cell.fill = header_fill
+            cell.font = Font(bold=True)
+            cell.alignment = Alignment(vertical="center", wrap_text=True)
+        for column_number, header in enumerate(CN_STOCK_COLUMNS[category], 1):
+            for row_number in range(2, ws_cn.max_row + 1):
+                cell = ws_cn.cell(row_number, column_number)
+                if normalize_lower(header) in CN_STOCK_NUMBER_COLUMNS:
+                    format_numeric_cell(cell)
+                if normalize_lower(header) in {"mw", "containers"}:
+                    cell.number_format = "#,##0.######"
+                if normalize_lower(header) in CN_STOCK_DATE_COLUMNS:
+                    cell.number_format = "yyyy-mm-dd"
 
     for ws_stock in stock_output_sheets:
         for cell in ws_stock[1]:
@@ -2150,13 +2282,16 @@ def run(
     transit_start_date: date = None,
     transit_end_date: date = None,
     stock_mode: str = "available",
+    warehouse_mapping_path: Path | None = None,
 ) -> None:
     if transit_start_date is None:
         transit_start_date = _default_start()
     if transit_end_date is None:
         transit_end_date = _default_end()
     normalized_stock_mode = "total" if stock_mode == "total" else "available"
-    inventory_rows = extract_inventory_rows(inventory_path, normalized_stock_mode)
+    mapping_path = warehouse_mapping_path if warehouse_mapping_path is not None else Path(__file__).resolve().parent.parent / "templates" / "logical_warehouse_list.xlsx"
+    warehouse_mapping = load_warehouse_country_mapping(mapping_path)
+    inventory_rows = extract_inventory_rows(inventory_path, normalized_stock_mode, warehouse_mapping)
 
     wb_probe = load_workbook(stock_path, read_only=True)
     resolved_sku_sheet = pick_sku_sheet_name(wb_probe.sheetnames, sku_sheet_name)
@@ -2172,6 +2307,7 @@ def run(
     odp_transit_qty: dict[tuple[str, str, str, str, str, str], float] = defaultdict(float)
     domestic_qty: dict[str, float] = defaultdict(float)
     domestic_details: list[dict[str, Any]] = []
+    cn_stock_rows: dict[str, list[list[Any]]] = {"PV": [], "ESS": []}
 
     if daily_supply_plan_path:
         d_qty, d_category = extract_transit_data(
@@ -2179,6 +2315,7 @@ def run(
             start_date=transit_start_date,
             end_date=transit_end_date,
             stock_mode=normalized_stock_mode,
+            warehouse_mapping=warehouse_mapping,
         )
         merge_transit_payload(transit_qty, transit_category, d_qty, d_category)
         daily_transit_qty.update(d_qty)
@@ -2190,6 +2327,8 @@ def run(
             odp_master_path,
             start_date=transit_start_date,
             end_date=transit_end_date,
+            cn_stock_rows=cn_stock_rows,
+            warehouse_mapping=warehouse_mapping,
         )
         merge_transit_payload(transit_qty, transit_category, o_qty, o_category)
         odp_transit_qty.update(o_qty)
@@ -2201,7 +2340,7 @@ def run(
     allocated_orders: list[dict[str, Any]] = []
     allocated_need: dict[tuple[str, str], float] = defaultdict(float)
     if order_file_path:
-        allocated_headers, allocated_orders, allocated_need = extract_to_be_allocated_orders(order_file_path)
+        allocated_headers, allocated_orders, allocated_need = extract_to_be_allocated_orders(order_file_path, warehouse_mapping)
 
     run_summary = write_output_sheet_v2(
         stock_path,
@@ -2215,6 +2354,7 @@ def run(
         odp_transit_qty=odp_transit_qty,
         domestic_qty=domestic_qty,
         domestic_details=domestic_details,
+        cn_stock_rows=cn_stock_rows,
         allocated_headers=allocated_headers,
         allocated_orders=allocated_orders,
         allocated_need=allocated_need,
@@ -2296,6 +2436,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--transit-start", default=None, help="Transit start date YYYY-MM-DD (default: today)")
     parser.add_argument("--transit-end", default=None, help="Transit end date YYYY-MM-DD (default: today + 4 months)")
     parser.add_argument("--stock-mode", choices=("available", "total"), default="available", help="Stock calculation mode")
+    parser.add_argument("--warehouse-mapping", default=None, type=Path, help="Warehouse country mapping workbook (default: templates/logical_warehouse_list.xlsx)")
     return parser.parse_args()
 
 
@@ -2318,4 +2459,5 @@ if __name__ == "__main__":
         transit_start_date=_parse_cli_date(args.transit_start) if args.transit_start else None,
         transit_end_date=_parse_cli_date(args.transit_end) if args.transit_end else None,
         stock_mode=args.stock_mode,
+        warehouse_mapping_path=args.warehouse_mapping,
     )

@@ -1856,19 +1856,15 @@ if 'To be allocated' in wb.sheetnames:
     alloc_headers = [cell.value for cell in ws_alloc[1]]
     idx_alloc = {str(h).strip(): i for i, h in enumerate(alloc_headers) if h is not None}
 
-    order_wh_map = {
-        "store-fr(w74)": "FR", "store-fr(w40)": "FR", "store-fr(w75)": "FR", "gca store": "FR", "fos port direct delivery wh": "FR",
-        "fru-nl(w72)": "NL", "store-vdh-bot": "NL", "store w72 nl battery": "NL",
-        "store-it(w81)-haihang": "IT", "store-it(w82)-haihang": "IT",
-        "store-uk(w80)-worldex": "UK", "felixstowe port direct delivery wh": "UK",
-        "valencia port direct delivery wh": "ES",
-    }
+    from pathlib import Path
+    from inventory_step1_to_stock import load_warehouse_country_mapping, map_order_warehouse_name
+    order_wh_map = load_warehouse_country_mapping(Path('/work/logical_warehouse_list.xlsx'))
     sku_col = "SKU" if "SKU" in idx_alloc else "Material"
     has_alloc = sku_col in idx_alloc and all(c in idx_alloc for c in ("Ordered Qty", "CRD")) and ("WH" in idx_alloc or "Warehouse Name" in idx_alloc)
     if has_alloc:
         for row in ws_alloc.iter_rows(min_row=2, values_only=True):
             sku = _text(row[idx_alloc[sku_col]])
-            wh = _text(row[idx_alloc["WH"]]) if "WH" in idx_alloc else order_wh_map.get(_text(row[idx_alloc["Warehouse Name"]]).lower(), "")
+            wh = _text(row[idx_alloc["WH"]]) if "WH" in idx_alloc else map_order_warehouse_name(row[idx_alloc["Warehouse Name"]], order_wh_map)
             if not sku or not wh:
                 continue
             allocations.append({
@@ -1907,6 +1903,8 @@ async function runPythonAnalysis() {
 
     setStatus("preparingInputs");
     const stockTemplateBytes = await fetchTemplateBytes();
+    const warehouseMappingBytes = await fetchRepoFileBytes("../../templates/logical_warehouse_list.xlsx", "Warehouse country mapping");
+    pyodide.FS.writeFile("/work/logical_warehouse_list.xlsx", warehouseMappingBytes);
 
     const inventoryPath = await resolveInputWorkbook({
       fileInput: inventoryInput,
@@ -1971,6 +1969,7 @@ run(
     transit_start_date=_parse_cli_date("${startDate}"),
     transit_end_date=_parse_cli_date("${endDate}"),
     stock_mode="available",
+    warehouse_mapping_path=Path("/work/logical_warehouse_list.xlsx"),
 )
 
 run(
@@ -1983,6 +1982,7 @@ run(
     transit_start_date=_parse_cli_date("${startDate}"),
     transit_end_date=_parse_cli_date("${endDate}"),
     stock_mode="total",
+    warehouse_mapping_path=Path("/work/logical_warehouse_list.xlsx"),
 )
 `);
 
@@ -2023,6 +2023,7 @@ async function runJavascriptAnalysis() {
   try {
     setStatus("preparingJs");
     const stockTemplateBytes = await fetchTemplateBytes();
+    const warehouseMappingBytes = await fetchRepoFileBytes("../../templates/logical_warehouse_list.xlsx", "Warehouse country mapping");
     const inventoryBytes = await resolveInputBytes({
       fileInput: inventoryInput,
       useRepoDefault: Boolean(useRepoInventoryEl?.checked),
@@ -2055,6 +2056,7 @@ async function runJavascriptAnalysis() {
     setStatus("runningJs");
     const buildOptions = {
       stockTemplateBytes,
+      warehouseMappingBytes,
       inventoryBytes,
       dailySupplyBytes,
       odpBytes,

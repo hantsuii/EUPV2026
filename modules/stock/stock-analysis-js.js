@@ -12,6 +12,29 @@ const PV_STOCK_COUNTRIES = ["NL", "FR", "UK", "ES", "IT"];
 const STOCK_SHEET_NAMES = [...PV_STOCK_COUNTRIES.map((country) => `${country}_PV`), "ESS+HP Stock"];
 const DOMESTIC_DETAIL_SHEET_NAMES = ["PV Stock in CN", "ESS Stock in CN"];
 const LEGACY_DOMESTIC_DETAIL_SHEET_NAMES = ["Domestic Stock PV", "Domestic Stock ESS"];
+const CN_STOCK_COLUMNS = {
+  PV: ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark PO Type", "PRODUCT TYPE", "New Ark SKU", "Model", "Connector", "Cable Length", "WATT", "QUANTITY", "MW", "PALLETS", "CONTAINERS", "STATUS", "PORT OF LOADING", "POL", "PORT DESTINATION", "ETD On S/O", "ETA On S/O", "Arriving Month", "ODP ETA Port"],
+  ESS: ["TCL REFERENCE", "FX_QTY criteria", "CHANNEL", "New Ark SKU", "Product Type", "Model", "QUANTITY", "CONTAINERS", "STATUS", "POL", "PORT DESTINATION", "ETD Update", "ETA Update", "Arrive month", "ODP ETA Port"],
+};
+const CN_STOCK_DATE_COLUMNS = new Set(["etd on s/o", "eta on s/o", "etd update", "eta update", "odp eta port"]);
+const CN_STOCK_NUMBER_COLUMNS = new Set(["watt", "quantity", "mw", "pallets", "containers"]);
+
+function mapCnStockRow(row, index, category) {
+  const valueFor = (key) => index[key] == null ? null : unwrapValue(row[index[key]]);
+  const arrival = [valueFor("eta update"), valueFor("eta on s/o")].map(parseDateParts).find((parts) => parts && parts.year > 1900);
+  return CN_STOCK_COLUMNS[category].map((header) => {
+    const key = normalizeLower(header);
+    if (key === "arriving month" || key === "arrive month") {
+      return arrival && arrival.year > 1900 ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][arrival.month - 1] : null;
+    }
+    const value = valueFor(key);
+    if (CN_STOCK_DATE_COLUMNS.has(key)) {
+      const parts = parseDateParts(value);
+      return parts && parts.year > 1900 ? new Date(Date.UTC(parts.year, parts.month - 1, parts.day)) : null;
+    }
+    return CN_STOCK_NUMBER_COLUMNS.has(key) && normalizeText(value) ? safeFloat(value) : value;
+  });
+}
 const MW_SHEET_NAME = "MW";
 const SUNPOWER_MW_SHEET_NAME = "SunPower MW";
 const TCL_MW_SHEET_NAME = "TCL MW";
@@ -164,7 +187,60 @@ function getWorksheetByNameInsensitive(workbook, name) {
   return workbook.getWorksheet ? workbook.getWorksheet(actualName) : workbook.Sheets[actualName];
 }
 
-function mapCountryCode(salesOrgName, physicalWarehouseName = "") {
+function warehouseMappingKey(value) {
+  return normalizeLower(value).replace(/\s+/g, " ");
+}
+
+function lookupWarehouseCountry(value, mapping) {
+  if (!mapping) return null;
+  const key = warehouseMappingKey(value);
+  return mapping.get(key) || mapping.get(key.replace(/\s*\([^()]*\)\s*$/, "").trim()) || null;
+}
+
+function readWarehouseCountryMapping(workbook) {
+  if (!workbook) return null;
+  const sheet = getFirstWorksheet(workbook);
+  const { rows, index } = readSheetRows(sheet);
+  if (index["virtual warehouse name"] == null || index.country == null) {
+    throw new Error("logical_warehouse_list.xlsx: required columns Virtual warehouse name / Country");
+  }
+  const mapping = new Map();
+  const physicalCountries = new Map();
+  rows.forEach((row, offset) => {
+    const key = warehouseMappingKey(row[index["virtual warehouse name"]]);
+    const country = normalizeText(row[index.country]).toUpperCase();
+    if (!key && !country) return;
+    if (!key || !/^[A-Z]{2}$/.test(country)) {
+      throw new Error(`logical_warehouse_list.xlsx row ${offset + 2}: enter Virtual warehouse name and a two-letter Country code`);
+    }
+    for (const column of ["virtual warehouse name", "virtual warehouse code"]) {
+      const alias = index[column] == null ? "" : warehouseMappingKey(row[index[column]]);
+      if (!alias) continue;
+      if (mapping.has(alias) && mapping.get(alias) !== country) {
+        throw new Error(`logical_warehouse_list.xlsx: conflicting countries for ${alias}. Update all rows for this warehouse.`);
+      }
+      mapping.set(alias, country);
+    }
+    for (const column of ["physical warehouse name", "physical warehouse code"]) {
+      const alias = index[column] == null ? "" : warehouseMappingKey(row[index[column]]);
+      if (!alias) continue;
+      const aliases = [alias, alias.replace(/\s*\([^()]*\)\s*$/, "").trim()];
+      for (const name of aliases) {
+        if (!physicalCountries.has(name)) physicalCountries.set(name, new Set());
+        physicalCountries.get(name).add(country);
+      }
+    }
+  });
+  // A physical warehouse may host arrivals for several countries; only use unambiguous aliases.
+  for (const [alias, countries] of physicalCountries) {
+    if (!mapping.has(alias) && countries.size === 1) mapping.set(alias, [...countries][0]);
+  }
+  return mapping;
+}
+
+function mapCountryCode(salesOrgName, physicalWarehouseName = "", virtualWarehouseName = "", mapping = null) {
+  const mapped = lookupWarehouseCountry(virtualWarehouseName, mapping) || lookupWarehouseCountry(physicalWarehouseName, mapping);
+  if (mapped) return mapped;
   const name = normalizeLower(salesOrgName).replace(/\s+/g, " ");
   const physicalWarehouse = normalizeLower(physicalWarehouseName).replace(/\s+/g, " ");
   if (name === "distributors" && physicalWarehouse === "gca marseille fos w31") return "FR";
@@ -176,17 +252,19 @@ function mapCountryCode(salesOrgName, physicalWarehouseName = "") {
   return normalizeText(salesOrgName).slice(0, 2).toUpperCase();
 }
 
-function mapTransitWhCode(value) {
+function mapTransitWhCode(value, mapping = null) {
+  const mapped = lookupWarehouseCountry(value, mapping);
+  if (mapped) return mapped;
   const text = normalizeText(value).toUpperCase();
   if (!text) return null;
   for (const [code, wh] of Object.entries(WH_CODE_MAP)) {
-    if (text.includes(code)) return wh;
+    if (text.includes(code)) return lookupWarehouseCountry(`Arrival Plan-${code}`, mapping) || lookupWarehouseCountry(code, mapping) || wh;
   }
   return null;
 }
 
-function mapOrderWarehouseName(value) {
-  return ORDER_WAREHOUSE_NAME_MAP[normalizeLower(value)] || null;
+function mapOrderWarehouseName(value, mapping = null) {
+  return mapping ? lookupWarehouseCountry(value, mapping) : ORDER_WAREHOUSE_NAME_MAP[normalizeLower(value)] || null;
 }
 
 function mapTransitVirtualWarehouse(value) {
@@ -432,7 +510,7 @@ function buildSkuLookup(workbook) {
   return { lookup, sheetName, removedSkus };
 }
 
-function extractInventoryRows(workbook, stockMode = "available") {
+function extractInventoryRows(workbook, stockMode = "available", warehouseMapping = null) {
   const { rows, index } = readSheetRows(getFirstWorksheet(workbook));
   const required = [
     "customer model",
@@ -459,7 +537,7 @@ function extractInventoryRows(workbook, stockMode = "available") {
     const productModel = normalizeText(row[index["product model"]]);
     const salesOrg = normalizeText(salesOrgName);
     const virtualWarehouse = normalizeText(virtualWarehouseName);
-    const mappedWh = mapCountryCode(salesOrgName, physicalWarehouseName);
+    const mappedWh = mapCountryCode(salesOrgName, physicalWarehouseName, virtualWarehouseName, warehouseMapping);
     const key = `${salesOrg}\u0000${virtualWarehouse}\u0000${category}\u0000${sku}\u0000${productModel}\u0000${mappedWh}`;
     grouped.set(key, (grouped.get(key) || 0) + safeFloat(row[index[stockColumn]]));
   }
@@ -477,7 +555,7 @@ function extractInventoryRows(workbook, stockMode = "available") {
   });
 }
 
-function extractTransitData(workbook, startValue, endValue, stockMode = "available") {
+function extractTransitData(workbook, startValue, endValue, stockMode = "available", warehouseMapping = null) {
   const { rows, index } = readSheetRows(getFirstWorksheet(workbook));
   const quantityColumn = stockMode === "total" ? "scheduled quantity" : "available quantity";
   const required = ["in-transit warehouse(code)", "customer model", "product model", "category", "supply date", quantityColumn];
@@ -488,7 +566,7 @@ function extractTransitData(workbook, startValue, endValue, stockMode = "availab
   for (const row of rows) {
     const sku = normalizeText(row[index["customer model"]]);
     const rawWarehouse = row[index["in-transit warehouse(code)"]];
-    const wh = mapTransitWhCode(rawWarehouse);
+    const wh = mapTransitWhCode(rawWarehouse, warehouseMapping);
     const virtualWarehouse = mapTransitVirtualWarehouse(rawWarehouse);
     const parts = parseDateParts(row[index["supply date"]]);
     if (!sku || !wh || !virtualWarehouse || !parts) continue;
@@ -501,7 +579,7 @@ function extractTransitData(workbook, startValue, endValue, stockMode = "availab
   return { qty };
 }
 
-function extractOdpTransitData(workbook, startValue, endValue) {
+function extractOdpTransitData(workbook, startValue, endValue, warehouseMapping = null) {
   const qty = new Map();
   const domesticQty = new Map();
   const domesticDetailMap = new Map();
@@ -520,14 +598,16 @@ function extractOdpTransitData(workbook, startValue, endValue) {
     if (!ws) throw localizedError("odpSupplySheetMissing", { name: sheetSpec.name });
     const { rows, index } = readSheetRows(ws);
     const required = [
-      "sptn-pvhk new ark po#", "new ark po type", "allocation planning", "port destination", "new ark wh",
+      "new ark po type", "allocation planning", "port destination", "new ark wh",
       "new ark sku", "model", "quantity", "eta for new ark update",
     ];
+    const popvKey = index.popv != null ? "popv" : "sptn-pvhk new ark po#";
+    required.push(popvKey);
     const missing = required.filter((key) => index[key] == null);
     if (missing.length) throw localizedError("missingColumns", { sheet: sheetSpec.name, columns: missing.join(", ") });
 
     for (const row of rows) {
-      if (normalizeText(row[index["sptn-pvhk new ark po#"]])) continue;
+      if (normalizeText(row[index[popvKey]])) continue;
       if (normalizeLower(row[index["new ark po type"]]) === "offshore") continue;
       if (normalizeLower(row[index["allocation planning"]]) === "non-eu") continue;
       if (blockedDestinations.has(normalizeLower(row[index["port destination"]]))) continue;
@@ -537,7 +617,7 @@ function extractOdpTransitData(workbook, startValue, endValue) {
       const rawWh = row[index["new ark wh"]];
       const quantity = safeFloat(row[index.quantity]);
       const model = normalizeText(row[index.model]);
-      const wh = mapTransitWhCode(rawWh);
+      const wh = mapTransitWhCode(rawWh, warehouseMapping);
       const virtualWarehouse = mapTransitVirtualWarehouse(rawWh) || "";
       const isArrivalPlanWarehouse = normalizeLower(rawWh).includes("arrival plan") && Boolean(wh);
       if (!isArrivalPlanWarehouse) {
@@ -570,7 +650,26 @@ function extractOdpTransitData(workbook, startValue, endValue) {
   return { qty, category, domesticQty, domesticDetails };
 }
 
-function extractAllocatedOrders(workbook) {
+function extractCnStockRows(workbook) {
+  const result = { PV: [], ESS: [] };
+  for (const category of ["PV", "ESS"]) {
+    const sheetName = `${category} SUPPLY DATA`;
+    const ws = workbook.getWorksheet ? workbook.getWorksheet(sheetName) : workbook.Sheets[sheetName];
+    if (!ws) throw localizedError("odpSupplySheetMissing", { name: sheetName });
+    const { rows, index } = readSheetRows(ws);
+    const popvKey = index.popv != null ? "popv" : "sptn-pvhk new ark po#";
+    const missing = [popvKey, "new ark po type"].filter((key) => index[key] == null);
+    if (missing.length) throw localizedError("missingColumns", { sheet: sheetName, columns: missing.join(", ") });
+    for (const row of rows) {
+      if (normalizeText(row[index[popvKey]]) || normalizeLower(row[index["new ark po type"]]) === "offshore") continue;
+      if (!normalizeText(row[index["tcl reference"]]) && !normalizeText(row[index["new ark sku"]])) continue;
+      result[category].push(mapCnStockRow(row, index, category));
+    }
+  }
+  return result;
+}
+
+function extractAllocatedOrders(workbook, warehouseMapping = null) {
   const { headers, rows, index } = readSheetRows(getFirstWorksheet(workbook), 2);
   const required = ["allocation status", ...ALLOCATION_EXPORT_COLUMNS.map(normalizeLower)];
   const missing = required.filter((key) => index[key] == null);
@@ -589,11 +688,11 @@ function extractAllocatedOrders(workbook) {
     const qty = safeFloat(row[index["ordered qty"]]);
     const crd = row[index.crd];
     const warehouseName = row[index["warehouse name"]];
-    const wh = mapOrderWarehouseName(warehouseName) || "";
+    const wh = mapOrderWarehouseName(warehouseName, warehouseMapping) || "";
     const crdParts = parseDateParts(crd);
     const eligibleForDeduction = Boolean(crdParts && compareDateParts(crdParts, cutoff) <= 0);
     if (sku && qty !== 0 && !wh) {
-      throw new Error(`Unknown Warehouse Name in To be allocated: ${normalizeText(warehouseName) || "(blank)"}`);
+      throw new Error(`Unknown Warehouse Name in To be allocated: ${normalizeText(warehouseName) || "(blank)"}. Add it to templates/logical_warehouse_list.xlsx (Virtual warehouse name / Country).`);
     }
     orders.push({
       SKU: sku,
@@ -1360,19 +1459,31 @@ function writeTransitSourceWorksheet(workbook, transitSourceTag, dailyTransitQty
   return ws;
 }
 
-function writeDomesticStockWorksheet(workbook, sheetName, domesticDetails) {
+function writeDomesticStockWorksheet(workbook, sheetName, rows) {
   const old = workbook.getWorksheet(sheetName);
   if (old) workbook.removeWorksheet(old.id);
   const ws = workbook.addWorksheet(sheetName);
-  ws.addRow(["SKU", "Model", "Factory", "Quantity", "MW"]);
-  for (const item of domesticDetails.filter((row) => safeFloat(row.Quantity) !== 0)) {
-    ws.addRow([item.SKU, item.Model, item.Factory, item.Quantity, item.MW]);
-  }
-  for (const columnNumber of [4, 5]) {
+  const headers = CN_STOCK_COLUMNS[sheetName === DOMESTIC_DETAIL_SHEET_NAMES[0] ? "PV" : "ESS"];
+  ws.addRow(headers);
+  rows.forEach((row) => ws.addRow(row));
+  headers.forEach((header, offset) => {
+    const columnNumber = offset + 1;
+    ws.getColumn(columnNumber).width = ["Model", "Product Type", "PRODUCT TYPE"].includes(header) ? 34 : header === "STATUS" ? 24 : Math.max(16, header.length + 2);
     for (let rowNumber = 2; rowNumber <= ws.rowCount; rowNumber += 1) {
-      formatNumericCell(ws.getRow(rowNumber).getCell(columnNumber));
+      const cell = ws.getRow(rowNumber).getCell(columnNumber);
+      if (CN_STOCK_NUMBER_COLUMNS.has(normalizeLower(header))) formatNumericCell(cell);
+      if (["mw", "containers"].includes(normalizeLower(header))) cell.numFmt = "#,##0.######";
+      if (CN_STOCK_DATE_COLUMNS.has(normalizeLower(header))) cell.numFmt = "yyyy-mm-dd";
     }
-  }
+  });
+  ws.getRow(1).height = 32;
+  ws.getRow(1).eachCell((cell) => {
+    cell.font = { bold: true };
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9EAF7" } };
+    cell.alignment = { vertical: "middle", wrapText: true };
+  });
+  ws.views = [{ state: "frozen", ySplit: 1 }];
+  ws.autoFilter = `A1:${ws.getCell(Math.max(1, ws.rowCount), headers.length).address}`;
   return ws;
 }
 
@@ -1419,6 +1530,7 @@ export async function buildStockOutputJs({
   startDate,
   endDate,
   stockMode = "available",
+  warehouseMappingBytes,
 }) {
   if (!globalThis.ExcelJS) throw localizedError("outputEngineMissing");
   if (!globalThis.XLSX) throw localizedError("inputEngineMissing");
@@ -1446,32 +1558,37 @@ export async function buildStockOutputJs({
   const dailySupplyWorkbook = await loadSource(dailySupplyBytes, "Daily Supply Plan");
   const odpWorkbook = await loadSource(odpBytes, "ODP");
   const orderWorkbook = await loadSource(orderBytes, "Orderfile Base");
+  const warehouseMapping = readWarehouseCountryMapping(await loadSource(warehouseMappingBytes, "Warehouse country mapping"));
 
   const dateKeys = iterDateKeys(startDate, endDate);
   const { lookup: skuLookup, sheetName: skuSheetName, removedSkus } = buildSkuLookup(templateWorkbook);
   const normalizedStockMode = stockMode === "total" ? "total" : "available";
-  const inventoryRows = extractInventoryRows(inventoryWorkbook, normalizedStockMode);
+  const inventoryRows = extractInventoryRows(inventoryWorkbook, normalizedStockMode, warehouseMapping);
   const transitQty = new Map();
   const dailyTransitQty = new Map();
   const odpTransitQty = new Map();
   const domesticQty = new Map();
   let domesticDetails = [];
+  let cnStockRows = { PV: [], ESS: [] };
   const transitSourceTag = new Map();
   if (dailySupplyWorkbook) {
-    const daily = extractTransitData(dailySupplyWorkbook, startDate, endDate, normalizedStockMode);
+    const daily = extractTransitData(dailySupplyWorkbook, startDate, endDate, normalizedStockMode, warehouseMapping);
     mergeMapValues(dailyTransitQty, daily.qty);
     mergeMapValues(transitQty, daily.qty);
     for (const key of daily.qty.keys()) transitSourceTag.set(key, mergeSourceTag(transitSourceTag.get(key), SOURCE_INV_DSP));
   }
   if (odpWorkbook) {
-    const odp = extractOdpTransitData(odpWorkbook, startDate, endDate);
+    const odp = extractOdpTransitData(odpWorkbook, startDate, endDate, warehouseMapping);
     mergeMapValues(odpTransitQty, odp.qty);
     mergeMapValues(transitQty, odp.qty);
     for (const key of odp.qty.keys()) transitSourceTag.set(key, mergeSourceTag(transitSourceTag.get(key), SOURCE_ODP));
     mergeMapValues(domesticQty, odp.domesticQty);
     domesticDetails = odp.domesticDetails;
+    // Raw Excel serials preserve calendar dates independently of the browser timezone.
+    const cnWorkbook = globalThis.XLSX.read(odpBytes, { type: "array", cellDates: false, raw: true });
+    cnStockRows = extractCnStockRows(cnWorkbook);
   }
-  const allocationData = orderWorkbook ? extractAllocatedOrders(orderWorkbook) : { headers: [], orders: [], need: new Map() };
+  const allocationData = orderWorkbook ? extractAllocatedOrders(orderWorkbook, warehouseMapping) : { headers: [], orders: [], need: new Map() };
 
   const activeSkuKeys = new Set();
   for (const row of inventoryRows) if (safeFloat(row.Stock) !== 0) activeSkuKeys.add(normalizeSkuKey(row.SKU));
@@ -1619,8 +1736,8 @@ export async function buildStockOutputJs({
   writeBrandMwWorksheet(templateWorkbook, mwResult.grouped, mwResult.monthOrder, "SunPower", SUNPOWER_MW_SHEET_NAME);
   const obsoleteDomestic = templateWorkbook.getWorksheet("Domestic Stock");
   if (obsoleteDomestic) templateWorkbook.removeWorksheet(obsoleteDomestic.id);
-  writeDomesticStockWorksheet(templateWorkbook, DOMESTIC_DETAIL_SHEET_NAMES[0], []);
-  writeDomesticStockWorksheet(templateWorkbook, DOMESTIC_DETAIL_SHEET_NAMES[1], []);
+  writeDomesticStockWorksheet(templateWorkbook, DOMESTIC_DETAIL_SHEET_NAMES[0], cnStockRows.PV);
+  writeDomesticStockWorksheet(templateWorkbook, DOMESTIC_DETAIL_SHEET_NAMES[1], cnStockRows.ESS);
   writeAllocationDeductionWorksheet(templateWorkbook, allocationDeductions);
   writeAllocationWorksheet(templateWorkbook, allocationData.headers, allocationData.orders);
   writeStockWorksheet(templateWorkbook, UNMATCHED_SHEET_NAME, unmatchedRecords, dateKeys, dateSourceTags, {

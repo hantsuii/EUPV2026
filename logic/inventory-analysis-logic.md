@@ -6,6 +6,8 @@
 
 Inventory 和 Daily Supply Plan 是必选来源；ODP 和 Orderfile Base 是可选来源。上传文件优先，未上传但勾选默认文件时读取 `templates/` 中的对应文件。
 
+仓库国家映射统一读取 `templates/logical_warehouse_list.xlsx` 第一个 Sheet 的 `Country` 列，列名不可修改。该列为两位国家代码，已为主清单的 153 条记录填入归属。名称匹配忽略大小写和连续空格；Virtual warehouse name / code 为主映射，物理仓库名称 / code 仅在归属唯一时作为别名。Inventory 优先匹配虚拟仓库、再匹配物理仓库，无法匹配时沿用销售组织规则；DSP / ODP 优先匹配完整名称或去除末尾括号代码后的名称，随后按 Arrival Plan 代码识别。订单使用主清单明确映射，未配置仓库报错并提示在该文件补充。相同仓库名的多条记录必须指向同一国家，否则报告冲突。网页每次生成时重新读取文件，JavaScript 和 Python 使用同一份主清单；Python 命令行可通过 `--warehouse-mapping` 指定其他主清单路径。
+
 系统同时生成可用库存和总库存两套数据：
 
 - 可用库存：Inventory 使用 `Available Stock`，Daily Supply Plan 使用 `Available Quantity`。
@@ -127,7 +129,14 @@ NL_PV / FR_PV / UK_PV / ES_PV / IT_PV / ESS+HP Stock / Removed SKU
 Inventory Stock + Daily Supply Plan Transit
 ```
 
-`PV Stock in CN` 和 `ESS Stock in CN` 保留表头，但不写入 ODP 明细，内容为空。
+`PV Stock in CN` 和 `ESS Stock in CN` 分别逐行导出 `PV SUPPLY DATA` 和 `ESS SUPPLY DATA` 的订单明细，列顺序参考 `Stock_Available_20261123.xlsx`。
+
+- 仅保留 `POPV` 为空、`New Ark PO Type` 去空格并忽略大小写后不为 `Offshore` 的订单。没有 `POPV` 表头时使用 `SPTN-PVHK New Ark PO#`；有同名表头时优先使用 `POPV`。
+- 保留源表顺序与每条订单，不合并、不按数量、仓库、港口、Allocation Planning 或分析日期区间筛选。无 TCL REFERENCE 且无 SKU 的空白/非订单行不导出。
+- `Arriving Month` / `Arrive month` 按有效的 `ETA Update`、`ETA On S/O` 顺序取月份，均无日期则留空。其余字段读取同名源列，缺失字段留空，日期和数量保留为可排序的 Excel 值。
+- PV 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark PO Type, PRODUCT TYPE, New Ark SKU, Model, Connector, Cable Length, WATT, QUANTITY, MW, PALLETS, CONTAINERS, STATUS, PORT OF LOADING, POL, PORT DESTINATION, ETD On S/O, ETA On S/O, Arriving Month, ODP ETA Port`。
+- ESS 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark SKU, Product Type, Model, QUANTITY, CONTAINERS, STATUS, POL, PORT DESTINATION, ETD Update, ETA Update, Arrive month, ODP ETA Port`。
+- JS 默认引擎与 Python 备用引擎一致，日维度及周/月维度导出均包含这两张明细表。未上传 ODP 时仅保留表头。
 
 Family 为 `AC Charger`、`Cells`、`Marketing` 的数据既不导出到库存结果 Sheet，也不进入网页可视化、网页筛选项或总库存概览。
 
@@ -135,7 +144,7 @@ Family 为 `AC Charger`、`Cells`、`Marketing` 的数据既不导出到库存�
 
 Orderfile Base 使用第 2 行作为表头，只保留 `Allocation Status = to be allocated`，并排除 `Sub Type = Offshore`。
 
-`To be allocated` Sheet 只输出：`Category`、`Month`、`SO Create Date`、`CRD`、`Customer Level 6 Name`、`Sub Type`、`SO No.`、`SO Line`、`Brand`、`Material`、`Model`、`Ordered Qty`、`Total KW`、`Warehouse Name`。用于库存分配计算的仓库不再根据 Factory 判断，而是根据 `Warehouse Name` 的明确映射归入 NL、FR、UK、ES、IT；`W79 Store MGC BTP` 和 `STORE-ES(W79)` 均映射为 `ES`。遇到未配置的新仓库名称时停止生成并报告该名称。数量为 0 的订单不输出。
+`To be allocated` Sheet 只输出：`Category`、`Month`、`SO Create Date`、`CRD`、`Customer Level 6 Name`、`Sub Type`、`SO No.`、`SO Line`、`Brand`、`Material`、`Model`、`Ordered Qty`、`Total KW`、`Warehouse Name`。用于库存分配计算的仓库根据 `Warehouse Name` 在主清单中的 `Country` 归属；`W79 Store MGC PV`、`W79 Store MGC BTP` 和 `STORE-ES(W79)` 均映射为 `ES`，德国仓库保留 `DE` 归属。遇到未配置的新仓库名称时停止生成并报告该名称。数量为 0 的订单不输出。
 
 库存扣减只处理 `CRD <= 今天 + 3 个自然月` 的订单，包括 CRD 已逾期但仍为 To be allocated 的订单。只有相同 `SKU + WH` 的 `Inventory Stock + DSP Available` 大于 0，并且该 SKU 会进入对应国家 PV 或 ESS+HP Sheet 时才参与扣减。扣减按订单 CRD 从早到晚执行：先减 Inventory Stock，不足部分再按 DSP 到货日期从近到远扣减；最多扣到可用数量为 0，不产生负库存。
 
