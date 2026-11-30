@@ -4,7 +4,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const source = fs.readFileSync(path.join(__dirname, "../modules/stock/stock-analysis-js.js"), "utf8")
-  .replace("export async function buildStockOutputJs", "async function buildStockOutputJs");
+  .replace(/export (async )?function /g, (_, asyncPart) => (asyncPart || "") + "function ");
 const context = vm.createContext({ assert, Date, console });
 vm.runInContext(source + `
   const headers = [...new Set([...CN_STOCK_COLUMNS.PV, ...CN_STOCK_COLUMNS.ESS,

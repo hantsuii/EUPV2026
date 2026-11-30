@@ -1,0 +1,10 @@
+# Local authoring / verification dependencies must never enter the site repository.
+**/node_modules/
+tmp/
+**/__pycache__/
+*.py[cod]
+*.inspect.ndjson
+*.log
+.patch.tmp
+# Keep downloadable reports; exclude verification images.
+outputs/**/*.png

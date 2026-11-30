@@ -279,14 +279,6 @@ function mapTransitVirtualWarehouse(value) {
   return null;
 }
 
-function normalizeOutputVirtualWarehouse(value) {
-  const rawText = normalizeText(value);
-  if (!rawText) return "";
-  const transitName = mapTransitVirtualWarehouse(rawText);
-  if (transitName && normalizeLower(rawText).includes("arrival plan")) return transitName;
-  return rawText.replace(/\s*\([^()]*\)\s*$/, "").trim();
-}
-
 function excludedInventoryRow(salesOrgName, physicalWarehouseName, virtualWarehouseName) {
   const salesOrg = normalizeLower(salesOrgName).replace(/\s+/g, " ").trim();
   if (
@@ -429,7 +421,7 @@ function inferLegacyCategory(family, brand, fallbackCategory = "") {
   return normalizedBrand ? `${prefix} - ${normalizedBrand}` : prefix;
 }
 
-function buildSkuLookup(workbook) {
+export function buildSkuLookup(workbook) {
   const skuWorksheet = getWorksheetByNameInsensitive(workbook, "SKU")
     || getWorksheetByNameInsensitive(workbook, "SKU Mapping");
   const legacyWorksheet = getWorksheetByNameInsensitive(workbook, "Legacy Mapping Product");
@@ -758,28 +750,8 @@ function splitTransitRecordKey(key) {
   return key.split("\u0000");
 }
 
-function splitKey2(key) {
-  const splitAt = key.indexOf("||");
-  return [key.slice(0, splitAt), key.slice(splitAt + 2)];
-}
-
 function recordKey(sku, wh) {
   return `${sku}||${wh}`;
-}
-
-function applyFill(cell, argb) {
-  cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb } };
-}
-
-function columnName(number) {
-  let n = number;
-  let out = "";
-  while (n > 0) {
-    const remainder = (n - 1) % 26;
-    out = String.fromCharCode(65 + remainder) + out;
-    n = Math.floor((n - 1) / 26);
-  }
-  return out;
 }
 
 function normalizeRecordForVisualization(record, dateHeaders, dateSourceTags, keyMeta) {
@@ -919,13 +891,6 @@ function aggregateRecordsBySku(records) {
 
 function aggregateRecordsByWarehouseAndSku(records) {
   return aggregateRecords(records, (source) => `${normalizeText(source.WH).toUpperCase()}||${normalizeSkuKey(source.SKU)}`);
-}
-
-function isUnmatchedRecord(record) {
-  const markers = new Set([UNMATCHED_SKU_MARK.toLowerCase(), REMOVED_SKU_MARK.toLowerCase()]);
-  if (markers.has(normalizeLower(record.Source))) return true;
-  return [record.Category, record.Brand, record.Family, record.Size, record.Model]
-    .some((value) => markers.has(normalizeLower(value)));
 }
 
 function isRemovedListRecord(record) {

@@ -1,0 +1,6 @@
+{
+  "template": "templates/psi_template.xlsx",
+  "stockTemplate": "../stock_template.xlsx",
+  "financial": {"2026-10": "sources/financial/Financial_202610.xlsb"},
+  "history": "../../PSI History/"
+}

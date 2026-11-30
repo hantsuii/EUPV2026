@@ -61,7 +61,6 @@ function plannedPickupWeek(record){
   if(record.etdSO)return isoWeek(new Date(record.etdSO.getTime()-7*86400000));
   return null;
 }
-function actualPickupWeek(record){if(record.pickupDate)return isoWeek(record.pickupDate);const w=toNumber(record.pickupWeek);if(!w)return null;const order=orderMonth(record);return weekWithBestYear(w,order?Number(order.slice(0,4)):new Date().getFullYear(),record.atd);}
 function arrivalInfo(record){if(record.ata)return{date:record.ata,type:"actual"};if(record.etaUpdate)return{date:record.etaUpdate,type:"forecast"};if(record.etaSO)return{date:record.etaSO,type:"forecast"};if(record.odpEtaPort)return{date:record.odpEtaPort,type:"planned"};return{date:null,type:"missing"};}
 function isArrivalValid(record){if(record.poType==="OFFSHORE")return false;const a=arrivalInfo(record);return a.type!=="missing";}
 function departureInfo(record){if(record.atd)return{date:record.atd,type:"actual"};if(record.etdUpdate)return{date:record.etdUpdate,type:"forecast"};if(record.etdSO)return{date:record.etdSO,type:"forecast"};return{date:null,type:"missing"};}
@@ -333,11 +332,6 @@ function exportAssumptionATP(){
 /* ── Port daily arrival container analysis ── */
 const PORT_DAILY_COLORS=["#3f8bff","#e85f3a","#2ecc8f","#f5a623","#9b59d4","#1ab6e0","#e74c8c","#3ac569"];
 const SPECIAL_STORAGE_MODEL="SP-RH-B5K-G1";
-function availableArrivalPorts(){
-  const ports=new Set();
-  panelMainRecords("portDaily").forEach((r)=>{if(!isArrivalValid(r))return;const a=arrivalInfo(r);if(a.date){const dest=resolvePort(r.rawDestination,"DEST");if(dest)ports.add(dest);}});
-  return[...ports].sort((a,b)=>a.localeCompare(b));
-}
 function buildPortDailyData({excludePlanned=false}={}){
   const startMonth=byId("portDailyStart").value,endMonth=byId("portDailyEnd").value;
   /* month inputs are YYYY-MM; convert to date range: start=1st of start month, end=last day of end month */

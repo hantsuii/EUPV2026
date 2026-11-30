@@ -1,59 +1,34 @@
 <!doctype html>
-<html lang="zh-CN" data-i18n-title-key="title">
-<head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PSI 管理</title>
-  <link rel="stylesheet" href="../../style.css"><link rel="stylesheet" href="../../theme.css"><link rel="stylesheet" href="./psi-management.css">
-</head>
-<body class="light-ui" data-page="psi">
-<main class="container psi-wrap">
-  <header class="hero">
-    <div class="lang-switch"><button class="lang-btn" data-lang="zh" type="button">中文</button><button class="lang-btn" data-lang="en" type="button">EN</button></div>
-    <div class="eyebrow">SUPPLY · DEMAND · INVENTORY</div>
-    <h1 data-i18n="heading">PSI 管理</h1>
-    <p data-i18n="subtitle">以财务库存为基准，滚动计算供给、消耗和月底库存，逐月对账。</p>
-    <div class="actions"><a class="btn-link" href="../../index.html" data-i18n="back">← 返回工作台</a></div>
-  </header>
-  <section class="panel">
-    <div class="section-heading"><div><h2 data-i18n="templateTitle">生成新 PSI 模板</h2><p class="small-tip" data-i18n="templateTip">沿用 overview 和五个国家页；月份从所选月份起滚动 12 个月。历史业务数量清空。</p></div><span class="stage" data-i18n="stage">第一版 · 模板与计算框架</span></div>
-    <form id="templateForm">
-      <div class="form-grid">
-        <label><span data-i18n="month">起始月份</span><input id="month" type="month" min="2000-01" max="2100-12" required></label>
-        <label><span data-i18n="unit">统一数量单位</span><select id="unit"><option value="件" data-i18n="pieces">件（件数）</option><option value="MW">MW</option></select></label>
-        <label><span data-i18n="baseline">财务基准</span><select id="baselineMode" required><option value="" data-i18n="choose">请选择</option><option value="opening" data-i18n="opening">上月月底财务库存</option><option value="snapshot" data-i18n="snapshot">本月指定日期的日终财务快照</option></select></label>
-        <label id="snapshotLabel" hidden><span data-i18n="snapshotDate">财务快照日期</span><input id="baselineDate" type="date"></label>
-        <label><span data-i18n="demand">未来订单与预测</span><select id="demandMode" required><option value="" data-i18n="choose">请选择</option><option value="max" data-i18n="max">预测含订单：取订单与预测较大值</option><option value="add" data-i18n="add">预测为额外需求：订单＋预测</option></select></label>
-        <label><span data-i18n="country">国家页划分</span><select id="countryMode" required><option value="" data-i18n="choose">请选择</option><option value="entity" data-i18n="entity">按业务国家／销售主体</option><option value="location" data-i18n="location">按实际库存国家</option></select></label>
-        <label><span data-i18n="rows">产品目录</span><select id="rowMode"><option value="reference" data-i18n="reference">沿用参考表的国家与 SKU 目录</option><option value="blank" data-i18n="blank">空白目录（每国 10 行）</option></select></label>
-      </div>
-      <p class="small-tip" id="baselineHint"></p>
-      <div class="actions"><button id="generateBtn" class="btn-primary" type="submit" disabled data-i18n="generate">生成并下载新 PSI 模板</button><a id="downloadLink" class="btn-secondary" hidden download data-i18n="download">再次下载模板</a></div>
-    </form>
-    <div id="status" class="status" role="status" aria-live="polite" data-i18n="loading">正在加载参考目录…</div>
-  </section>
-  <section class="panel">
-    <h2 data-i18n="logicTitle">库存计算口径</h2>
-    <div class="logic-grid">
-      <article><span class="step">01</span><h3 data-i18n="now">本月</h3><p data-i18n="nowSupply">Supply = 已确认入库＋调入－调出</p><p data-i18n="nowDemand">消耗 = 已确认出库</p><small data-i18n="actualNote">本月结果只覆盖已确认业务，运行中尚未确认的出库不计入。</small></article>
-      <article><span class="step">02</span><h3 data-i18n="future">未来月份</h3><p data-i18n="futureSupply">Supply = 该月预计入库的采购剩余量</p><p data-i18n="futureDemand">消耗 = 未出库销售订单与预测按所选口径合并</p><small data-i18n="remainingNote">采购与订单均扣除已入库／已出库数量。逾期采购需先更新预计日期。</small></article>
-      <article><span class="step">03</span><h3 data-i18n="reconcile">库存与对账</h3><p data-i18n="closing">月底库存 = 期初＋Supply－消耗</p><p data-i18n="difference">差异 = 计算月底库存－财务月底库存</p><small data-i18n="negativeNote">保留负库存。未提供财务库存时显示待对账；预测从上月计算库存滚动。</small></article>
-    </div>
-  </section>
-  <section class="panel">
-    <h2 data-i18n="algorithmTitle">销售预测算法</h2>
-    <p data-i18n="algorithmFormula">算法预测 = 销售填报预测 × 实现概率 × 修正系数</p>
-    <p class="small-tip" data-i18n="algorithmNote">销售订单的未出库量全额计入，另加算法预测。概率与修正系数按预测行填写，缺省为 1；没有历史数据时不自动校准。</p>
-  </section>
-  <section class="panel">
-    <h2 data-i18n="sourcesTitle">五类数据输入</h2>
-    <p class="small-tip" data-i18n="sourcesTip">本版可在生成的 Excel 标准输入页填数，公式自动计算。原始业务文件的自动导入与字段匹配将在提供样本后接入。</p>
-    <div id="sourceList" class="source-list"></div>
-  </section>
-  <section class="panel">
-    <div class="section-heading"><h2 data-i18n="catalogTitle">参考目录预览</h2><span id="catalogCount" class="small-tip"></span></div>
-    <p class="small-tip" data-i18n="catalogNote">参考表的国家页与 Region 并不相同。业务国家单列保留，库存所在地和仓库单独匹配。</p>
-    <div class="table-wrap"><table><thead><tr><th data-i18n="entityHeader">国家页</th><th data-i18n="regionHeader">库存所在地</th><th data-i18n="warehouseHeader">仓库</th><th>SKU</th><th>Brand</th><th>Model</th></tr></thead><tbody id="catalogPreview"></tbody></table></div>
-  </section>
+<html lang="zh-CN" data-i18n-title-key="title"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PSI 管理</title><link rel="stylesheet" href="../../style.css"><link rel="stylesheet" href="../../theme.css"><link rel="stylesheet" href="psi-management.css"></head>
+<body class="light-ui" data-page="psi"><main class="container psi-wrap">
+<header class="hero"><div class="lang-switch"><button class="lang-btn" data-lang="zh" type="button">中文</button><button class="lang-btn" data-lang="en" type="button">EN</button></div><h1 data-i18n="title">PSI 管理</h1><p data-i18n="subtitle">全部以 MW 计算，按国家、仓库和 SKU 滚动管理供给、订单与财务库存。</p><div class="actions"><a class="btn-link" href="../../index.html" data-i18n="back">← 返回工作台</a></div></header>
+<form id="templateForm">
+<section class="panel"><h2 data-i18n="generateTitle">新建或承接上月 PSI</h2><div class="form-grid">
+<label><span data-i18n="month">本次 PSI 月份</span><input id="month" type="month" min="2000-01" max="2100-12" required></label>
+<label><span data-i18n="previous">已完成的上月 PSI（承接时选择）</span><input id="file-previous" type="file" accept=".xlsx,.xlsm"></label>
+<label><span data-i18n="financialMonth">财务库存所属月份</span><input id="financeMonth" type="month" required></label>
+</div><label class="check-line"><input type="checkbox" id="allowCarry" checked><span data-i18n="carry">缺少上月月底财务库存时，暂用上月计算库存并标记待财务确认</span></div>
+<p class="small-tip" data-i18n="rollNote">例如：12 月载入已完成的 11 月 PSI，只提供新月份来源。11 月历史保留，12 月实际单据替换旧预测，未来滚动延长 12 个月。上月财务值优先于计算值。</p></section>
+<section class="panel"><h2 data-i18n="sources">来源文件与工作文件夹</h2>
+<p class="small-tip" data-i18n="sourceNote">财务支持原始库存表 xlsb/xlsx；其他四类暂支持 PSI 标准输入表。新来源按当前及未来快照替换，过去月份保留；未上传的来源沿用上月。</p>
+<div class="source-list">
+<div class="source-item"><span data-i18n="financial">财务库存</span><input id="file-financial" type="file" accept=".xlsb,.xlsx,.xlsm"><small data-i18n="financialDefault">默认目录已放入十月财务表。筛选 CLASS=PV，排除 In-Transit、PV20-香港和 - / 0 / 空白。</small></div>
+<div class="source-item"><span data-i18n="movements">出入库单据</span><input id="file-movements" type="file" accept=".xlsx,.xlsm"><label class="check-line"><input id="zero-movements" type="checkbox"><small data-i18n="zero">确认当前及未来无此类记录（按 0 计算）</small></label></div>
+<div class="source-item"><span data-i18n="purchase">采购单详情</span><input id="file-purchase" type="file" accept=".xlsx,.xlsm"><label class="check-line"><input id="zero-purchase" type="checkbox"><small data-i18n="zero">确认当前及未来无此类记录（按 0 计算）</small></label></div>
+<div class="source-item"><span data-i18n="sales">销售订单</span><input id="file-sales" type="file" accept=".xlsx,.xlsm"><label class="check-line"><input id="zero-sales" type="checkbox"><small data-i18n="zero">确认当前及未来无此类记录（按 0 计算）</small></label></div>
+<div class="source-item"><span data-i18n="forecast">销售预测</span><input id="file-forecast" type="file" accept=".xlsx,.xlsm"><label class="check-line"><input id="zero-forecast" type="checkbox"><small data-i18n="zero">确认当前及未来无此类记录（按 0 计算）</small></label></div>
+</div><div class="actions"><button id="chooseFolder" type="button" class="btn-secondary" data-i18n="folder">选择 PSI 工作文件夹</button><span id="folderStatus" class="small-tip" data-i18n="folderNote">选择后自动保存来源、模板和历史版本；未选择时仍可下载。</span></div>
+<div class="actions"><button id="generateBtn" class="btn-primary" disabled type="submit" data-i18n="generate">生成并下载 PSI</button><a id="downloadLink" class="btn-secondary" hidden download data-i18n="download">再次下载</a></div><div id="status" class="status" role="status" aria-live="polite">正在加载模板及 SKU 映射…</div></section>
+</form>
+<section class="panel"><h2 data-i18n="logic">七列月度库存逻辑</h2><div class="logic-grid">
+<article><h3>Supply</h3><p data-i18n="supplyNote">本月已确认入库；未来按预计入库月份取采购剩余 MW。采购待入库不再单独展示。</p></article>
+<article><h3>Transfer</h3><p data-i18n="transferNote">本月确认调入减调出，独立计入库存；不会在 Supply 中重复计算。</p></article>
+<article><h3>orders</h3><p data-i18n="ordersNote">本月已确认出库；未来未出库订单全额＋算法预测。算法预测＝销售填报 MW×实现概率×修正系数，缺省系数为 1。</p></article>
+</div><p data-i18n="formula">计算月底库存＝期初库存＋Supply＋Transfer－orders；差异＝计算库存－财务月底库存。保留负库存。</p></section>
+<section class="panel"><h2 data-i18n="preview">财务 SKU 目录</h2><p id="financialSummary" class="small-tip"></p><p class="small-tip" data-i18n="mapping">Model 与 Bin 直接复用库存分析模块的 Stock template SKU 映射。未匹配的 SKU 保留财务数量并列入校验。</p><div class="table-wrap"><table><thead><tr><th>Region</th><th>Stock location</th><th>Brand</th><th>Model</th><th>SKU</th><th>Bins</th></tr></thead><tbody id="catalogPreview"></tbody></table></div></section>
 </main>
-<script src="./vendor/exceljs.min.js"></script><script src="./psi-model.js"></script><script src="./psi-i18n.js"></script><script src="../../module-i18n.js"></script><script src="./psi-management.js"></script>
-</body></html>
+<script src="../shared/vendor/xlsx.full.min.js"></script><script src="../shared/vendor/exceljs.min.js"></script><script src="psi-model.js"></script>
+<script>window.PAGE_I18N={
+zh:{title:'PSI 管理',subtitle:'全部以 MW 计算，按国家、仓库和 SKU 滚动管理供给、订单与财务库存。',back:'← 返回工作台',generateTitle:'新建或承接上月 PSI',month:'本次 PSI 月份',previous:'已完成的上月 PSI（承接时选择）',financialMonth:'财务库存所属月份',carry:'缺少上月月底财务库存时，暂用上月计算库存并标记待财务确认',rollNote:'例如：12 月载入已完成的 11 月 PSI，只提供新月份来源。11 月历史保留，12 月实际单据替换旧预测，未来滚动延长 12 个月。上月财务值优先于计算值。',sources:'来源文件与工作文件夹',sourceNote:'财务支持原始库存表 xlsb/xlsx；其他四类暂支持 PSI 标准输入表。新来源按当前及未来快照替换，过去月份保留；未上传的来源沿用上月。',financial:'财务库存',financialDefault:'默认目录已放入十月财务表。筛选 CLASS=PV，排除 In-Transit、PV20-香港和 - / 0 / 空白。',movements:'出入库单据',purchase:'采购单详情',sales:'销售订单',forecast:'销售预测',zero:'确认当前及未来无此类记录（按 0 计算）',folder:'选择 PSI 工作文件夹',folderNote:'选择后自动保存来源、模板和历史版本；未选择时仍可下载。',generate:'生成并下载 PSI',download:'再次下载',logic:'七列月度库存逻辑',supplyNote:'本月已确认入库；未来按预计入库月份取采购剩余 MW。采购待入库不再单独展示。',transferNote:'本月确认调入减调出，独立计入库存；不会在 Supply 中重复计算。',ordersNote:'本月已确认出库；未来未出库订单全额＋算法预测。算法预测＝销售填报 MW×实现概率×修正系数，缺省系数为 1。',formula:'计算月底库存＝期初库存＋Supply＋Transfer－orders；差异＝计算库存－财务月底库存。保留负库存。',preview:'财务 SKU 目录',mapping:'Model 与 Bin 直接复用库存分析模块的 Stock template SKU 映射。未匹配的 SKU 保留财务数量并列入校验。'},
+en:{title:'PSI Management',subtitle:'Manage supply, orders and financial inventory in MW by country, warehouse and SKU.',back:'← Back to workspace',generateTitle:'Create or continue a previous PSI',month:'Reporting month',previous:'Completed previous PSI (for continuation)',financialMonth:'Financial stock month',carry:'Allow provisional calculated opening stock when prior month-end financial stock is unavailable',rollNote:'For December, load the completed November PSI and provide new source snapshots. November history stays intact; December actuals replace prior forecasts and the rolling horizon extends by 12 months. Financial opening stock takes priority.',sources:'Source files and working folder',sourceNote:'Raw financial xlsb/xlsx files are supported. Other sources currently use standardized PSI input sheets. New snapshots replace current and future inputs; history and sources without a new upload are retained.',financial:'Financial inventory',financialDefault:'The October report is stored in the default folder. Filter CLASS=PV and exclude In-Transit, PV20-Hong Kong and dash / zero / blank destinations.',movements:'Inventory transactions',purchase:'Purchase orders',sales:'Sales orders',forecast:'Sales forecast',zero:'Confirm no current or future records (use zero)',folder:'Choose PSI working folder',folderNote:'Save sources, templates and versioned history after selecting a folder. Downloads remain available.',generate:'Generate and download PSI',download:'Download again',logic:'Seven monthly inventory columns',supplyNote:'Confirmed receipts for the current month; outstanding PO MW by expected receipt month for future periods.',transferNote:'Confirmed transfers in minus out for the current month. Count separately from Supply.',ordersNote:'Confirmed outbound for the current month; full outstanding orders plus calculated forecast for future months. Forecast = entered MW × probability × correction factor, defaulting factors to 1.',formula:'Closing stock = opening + Supply + Transfer − orders. Variance = calculated − financial closing stock. Negative stock remains visible.',preview:'Financial SKU directory',mapping:'Model and Bin reuse the stock module SKU mapping. Unmatched SKUs retain their financial quantity and appear in checks.'}};</script>
+<script src="../../module-i18n.js"></script><script type="module" src="psi-management.js"></script></body></html>

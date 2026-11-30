@@ -45,7 +45,9 @@ Webhook 优先于邮件。若服务端尚未配置，主页会提供发送到管
 
 ## PSI 管理模块
 
-入口：`modules/psi/psi-management.html`。一键生成 overview、五个库存国家页和五类标准数据输入页，滚动 12 个月计算 Supply、消耗、月底库存与财务差额。期初采用上月月底财务库存，未来需求采用未出库订单全额加算法预测。当前支持模板生成及在 Excel 标准输入页填数；原始数据自动导入待提供样本后接入。业务规则见 `logic/psi-management.md`。
+入口：`modules/psi/psi-management.html`。按国家、仓库、SKU 计算 MW，月度只展示期初、Supply、Transfer、orders、月底库存、财务库存与差异。支持原始财务 xlsb，复用库存模块 SKU 映射。可载入上月 PSI 保留历史并只更新新月份来源；缺财务时暂用计算库存并标记。来源和模板在 `templates/psi/`，历史在 `PSI History/`；选择浏览器工作文件夹后自动保存版本。其他四类来源支持 PSI 标准输入格式。规则见 `logic/psi-management.md`。
+
+本地预览可运行 `python tools/serve-preview.py`，避免 Windows 将 JavaScript 误标为 text/plain。临时依赖、缓存和验证图片已移出 Git，Excel 读写库集中在 `modules/shared/vendor/`。
 
 ## 可用库存分析模块
 
