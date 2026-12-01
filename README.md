@@ -85,6 +85,16 @@ Webhook 优先于邮件。若服务端尚未配置，主页会提供发送到管
 - 提供航次级准时发货、到港延误、ETA 准确率和运输周期绩效
 - 提供可维护的港口标准名称映射，并支持 JSON 导入、导出
 
+## 配送地址地图模块
+
+入口：`modules/delivery-map/delivery-address-map.html`
+
+- 读取 `Order details` 工作表，按 `Model` 多选和 `SO Create Date` 日期范围筛选；缺少该日期列时回退到 `Order Date`
+- 使用 `Ship to Country`、`Ship to Area`、`Ship to City`、`Ship to Detail Address` 和 `Zip` 组成配送地址
+- 地址仅在用户勾选确认并点击定位后发送给 Photon 公共地理编码服务；客户名和订单号不发送。个人或机密地址不要用外部地理编码
+- 地图瓦片通过 `/api/map-tile` 同源代理加载，按当前视口请求并保留 OpenStreetMap 署名；本地预览服务器也支持该代理
+- 若源表含纬度和经度列，则直接使用源坐标
+
 ## 销售预测分析模块
 
 新增页面：`modules/forecast/forecast-analysis.html`

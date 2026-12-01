@@ -55,6 +55,12 @@
                         "desc":  "Analyze route lead times, P70/P85/P90 service levels and maintain port mappings.",
                         "url":  "./modules/odp/odp-shipping-analysis.html",
                         "badge":  "Interactive"
+                    },
+                    {
+                        "name": "Delivery Address Map",
+                        "desc": "Filter order delivery addresses by Model and date, then locate selected destinations on a map.",
+                        "url": "./modules/delivery-map/delivery-address-map.html",
+                        "badge": "Interactive"
                     }
                 ]
 }
