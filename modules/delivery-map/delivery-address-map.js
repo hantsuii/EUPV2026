@@ -8,6 +8,11 @@ const DELIVERY_MAP_I18N = {
 };
 DELIVERY_MAP_I18N.zh.filtersApplied = "筛选完成：{rows} 行订单，{addresses} 个不同地址。";
 DELIVERY_MAP_I18N.en.filtersApplied = "Filters applied: {rows} order rows across {addresses} unique addresses.";
+DELIVERY_MAP_I18N.zh.regionFilter="Region（可多选）"; DELIVERY_MAP_I18N.en.regionFilter="Region (multi-select)";
+DELIVERY_MAP_I18N.zh.batchSizeLabel="每批定位数量（最多 1000）"; DELIVERY_MAP_I18N.en.batchSizeLabel="Addresses per batch (up to 1,000)";
+DELIVERY_MAP_I18N.zh.exportUnmatched="导出未匹配地址"; DELIVERY_MAP_I18N.en.exportUnmatched="Export unmatched addresses";
+DELIVERY_MAP_I18N.zh.noUnmatched="当前筛选没有已尝试但未匹配的地址。"; DELIVERY_MAP_I18N.en.noUnmatched="No attempted but unmatched addresses in the current filter.";
+DELIVERY_MAP_I18N.zh.regionAll="全部 Region"; DELIVERY_MAP_I18N.en.regionAll="All Regions";
 window.PAGE_I18N = DELIVERY_MAP_I18N;
 
 (function () {
@@ -19,6 +24,9 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   const loadBtn = document.getElementById("loadBtn");
   const statusEl = document.getElementById("status");
   const modelFilter = document.getElementById("modelFilter");
+  const regionFilter = document.getElementById("regionFilter");
+  const batchSizeInput = document.getElementById("batchSize");
+  const exportUnmatchedBtn = document.getElementById("exportUnmatchedBtn");
   const startDateInput = document.getElementById("startDate");
   const endDateInput = document.getElementById("endDate");
   const applyBtn = document.getElementById("applyBtn");
@@ -33,6 +41,8 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   let sourceRows = [];
   let modelOptions = [];
   let selectedModels = new Set();
+  let regionOptions = [];
+  let selectedRegions = new Set();
   let filteredRows = [];
   let addressGroups = [];
   let geocodeCache = readCache();
@@ -150,6 +160,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     const headers = rows[headerRow] || [];
     const columns = {
       model:findColumn(headers, ["model"]),
+      region:findColumn(headers, ["region", "sales region"]),
       date:findColumn(headers, ["so create date", "order date"]),
       country:findColumn(headers, ["ship to country", "country"]),
       area:findColumn(headers, ["ship to area", "ship to state", "state", "region"]),
@@ -170,6 +181,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     for (let i = headerRow + 1; i < rows.length; i++) {
       const row = rows[i] || [];
       const model = normalizeText(row[columns.model]);
+      const region = columns.region >= 0 ? normalizeText(row[columns.region]) : "";
       const date = dateString(row[columns.date]);
       if (!model && !date) continue;
       const country = columns.country >= 0 ? normalizeText(row[columns.country]) : "";
@@ -182,7 +194,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       const queryParts = [detailAddress, zip, city, area, country].filter(Boolean);
       const query = queryParts.join(", ");
       const quantity = columns.quantity >= 0 ? (Number(row[columns.quantity]) || 0) : 0;
-      result.push({ model, date, country, area, city, detailAddress, zip, quantity, query, locationKey:query.toLowerCase().replace(/\s+/g, " "), sourceLat:latitude, sourceLon:longitude });
+      result.push({ model, region, date, country, area, city, detailAddress, zip, quantity, query, locationKey:query.toLowerCase().replace(/\s+/g, " "), sourceLat:latitude, sourceLon:longitude });
     }
     return result;
   }
@@ -217,6 +229,23 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     }).join("");
     modelFilter.innerHTML = '<label>' + escapeHtml(tr("modelFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span></span></button><div class="model-filter-menu"><input class="model-filter-search" type="text" placeholder="' + escapeHtml(tr("modelSearch")) + '"><div class="model-filter-actions"><button class="secondary model-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary model-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + (options || '<span class="model-filter-option">' + escapeHtml(tr("noData")) + '</span>') + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
     setModelFilterLabel();
+  }
+
+  function renderRegionFilter() {
+    const options = regionOptions.map((region) => '<label class="model-filter-option"><input type="checkbox" value="' + escapeHtml(region) + '"' + (selectedRegions.has(region) ? ' checked' : '') + '><span>' + escapeHtml(region) + '</span></label>').join("");
+    const label = selectedRegions.size === regionOptions.length ? tr("regionAll") : tr("selectedModels", {count:selectedRegions.size,total:regionOptions.length});
+    regionFilter.innerHTML = '<label>' + escapeHtml(tr("regionFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span>' + escapeHtml(label) + '</span></button><div class="model-filter-menu"><div class="model-filter-actions"><button class="secondary region-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary region-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + options + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
+  }
+
+  function exportUnmatched() {
+    const groups = addressGroups.filter((group) => !group.coords && group.hash && geocodeCache[group.hash] && geocodeCache[group.hash].missing);
+    if (!groups.length) { setStatus("noUnmatched"); return; }
+    const headers = ["Model", "Region", "Country", "Area", "City", "Detail Address", "Zip", "Order Lines", "Ordered Qty"];
+    const cell = (value) => '"' + String(value == null ? "" : value).replace(/"/g, '""') + '"';
+    const rows = groups.map((group) => [group.models.join(" | "), [...new Set(group.rows.map((row) => row.region).filter(Boolean))].join(" | "), group.country, group.area, group.city, group.detailAddress, group.zip, group.rows.length, group.quantity]);
+    const csv = "\ufeff" + [headers, ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
+    const link = document.createElement("a"); link.href=url; link.download="unmatched_delivery_addresses.csv"; link.click(); URL.revokeObjectURL(url);
   }
 
   function attachModelFilterEvents() {
@@ -349,6 +378,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     }
     locateBtn.disabled = !sourceRows.length || geocoding || !addressGroups.some(needsGeocoding);
     locateBtn.textContent = tr("locate");
+    exportUnmatchedBtn.disabled = !addressGroups.some((group) => !group.coords && group.hash && geocodeCache[group.hash] && geocodeCache[group.hash].missing);
   }
 
   function applyFilters() {
@@ -357,7 +387,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     const start = startDateInput.value;
     const end = endDateInput.value;
     if (start && end && start > end) { setStatus("invalidRange"); return; }
-    filteredRows = sourceRows.filter((row) => selectedModels.has(row.model) && row.date && (!start || row.date >= start) && (!end || row.date <= end));
+    filteredRows = sourceRows.filter((row) => selectedModels.has(row.model) && (!regionOptions.length || selectedRegions.has(row.region)) && row.date && (!start || row.date >= start) && (!end || row.date <= end));
     if (filteredRows.length) setStatus("filtersApplied", { rows:filteredRows.length.toLocaleString(), addresses:buildAddressGroups(filteredRows).length.toLocaleString() });
     else setStatus("noRows");
     renderResults();
@@ -379,6 +409,8 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       if (!sourceRows.length) throw new Error(tr("noRows"));
       modelOptions = Array.from(new Set(sourceRows.map((row) => row.model))).sort((a, b) => a.localeCompare(b));
       selectedModels = new Set(modelOptions);
+      regionOptions = Array.from(new Set(sourceRows.map((row) => row.region).filter(Boolean))).sort((a, b) => a.localeCompare(b));
+      selectedRegions = new Set(regionOptions);
       const dates = sourceRows.map((row) => row.date).filter(Boolean).sort();
       startDateInput.value = dates[0] || "";
       endDateInput.value = dates[dates.length - 1] || "";
@@ -391,6 +423,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       applyBtn.disabled = false;
       locateBtn.disabled = false;
       renderModelFilter();
+      renderRegionFilter();
       filteredRows = sourceRows.slice();
       const dateRange = (dates[0] || "—") + " to " + (dates[dates.length - 1] || "—");
       setStatus("workbookReady", { rows:sourceRows.length.toLocaleString(), models:modelOptions.length.toLocaleString(), start:dates[0] || "—", end:dates[dates.length - 1] || "—" });
@@ -400,11 +433,14 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       sourceRows = [];
       modelOptions = [];
       selectedModels.clear();
+      regionOptions = [];
+      selectedRegions.clear();
       filteredRows = [];
       startDateInput.disabled = true;
       endDateInput.disabled = true;
       applyBtn.disabled = true;
       renderModelFilter();
+      renderRegionFilter();
       renderResults();
       setStatus("uploadFailed", { error:error && error.message ? error.message : String(error) });
     } finally {
@@ -446,7 +482,8 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     lockFilterControls(true);
     locateBtn.disabled = true;
     const candidates = addressGroups.filter(needsGeocoding);
-    const batch = candidates.slice(0, MAX_BATCH);
+    const batchLimit = Math.max(1, Math.min(1000, Number(batchSizeInput.value) || MAX_BATCH));
+    const batch = candidates.slice(0, batchLimit);
     let mapped = 0;
     let missed = 0;
     let networkFailed = false;
@@ -498,13 +535,22 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   loadBtn.addEventListener("click", loadWorkbook);
   fileInput.addEventListener("change", () => { if (fileInput.files && fileInput.files.length) setStatus("statusInitial"); });
   applyBtn.addEventListener("click", applyFilters);
+  regionFilter.addEventListener("click", (event) => {
+    if (event.target.closest(".model-filter-toggle")) { regionFilter.classList.toggle("open"); return; }
+    if (event.target.closest(".region-select-all")) { regionFilter.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked=true; }); return; }
+    if (event.target.closest(".region-clear-all")) { regionFilter.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked=false; }); return; }
+    if (event.target.closest(".model-filter-apply")) { selectedRegions=new Set(Array.from(regionFilter.querySelectorAll("input:checked")).map((box)=>box.value)); regionFilter.classList.remove("open"); const span=regionFilter.querySelector(".model-filter-toggle span"); if(span) span.textContent=selectedRegions.size===regionOptions.length?tr("regionAll"):tr("selectedModels",{count:selectedRegions.size,total:regionOptions.length}); }
+  });
+  document.addEventListener("click", (event) => { if (!regionFilter.contains(event.target)) regionFilter.classList.remove("open"); });
   locateBtn.addEventListener("click", locateFilteredAddresses);
+  exportUnmatchedBtn.addEventListener("click", exportUnmatched);
   clearCacheBtn.addEventListener("click", clearCoordinateCache);
   attachModelFilterEvents();
 
   window.addEventListener("app-language-change", () => {
     statusEl.textContent = tr(statusKey, statusParams);
     if (modelOptions.length) renderModelFilter();
+    if (regionOptions.length) renderRegionFilter();
     renderAddressTable();
     if (sourceRows.length) renderResults();
     else if (typeof window.L !== "undefined" && !map) initializeMap();
