@@ -8,15 +8,23 @@ const DELIVERY_MAP_I18N = {
 };
 DELIVERY_MAP_I18N.zh.filtersApplied = "筛选完成：{rows} 行订单，{addresses} 个不同地址。";
 DELIVERY_MAP_I18N.en.filtersApplied = "Filters applied: {rows} order rows across {addresses} unique addresses.";
+DELIVERY_MAP_I18N.zh.mapHelp="先按完整地址定位；无结果时依次回退到邮编/城市、城市、地区。地址列表会标明点位依据，城市和地区定位为约略位置。";
+DELIVERY_MAP_I18N.en.mapHelp="Locations try the full address first, then fall back to postcode/city, city, and region. The address list labels the level used; city and region matches are approximate.";
+DELIVERY_MAP_I18N.zh.providerNote="Photon 每次最多解析 120 个地址；每级查询间隔至少 1.1 秒。地区回退只表示地区范围，不代表具体配送点。地图只加载当前视口所需底图。";
+DELIVERY_MAP_I18N.en.providerNote="Photon processes up to 120 addresses per batch; fallback queries are spaced by at least 1.1 seconds. A region fallback represents an area, not the delivery point. Only visible map tiles are loaded.";
 DELIVERY_MAP_I18N.zh.regionFilter="Region（可多选）"; DELIVERY_MAP_I18N.en.regionFilter="Region (multi-select)";
 DELIVERY_MAP_I18N.zh.batchSizeLabel="每批定位数量（最多 1000）"; DELIVERY_MAP_I18N.en.batchSizeLabel="Addresses per batch (up to 1,000)";
 DELIVERY_MAP_I18N.zh.exportUnmatched="导出未匹配地址"; DELIVERY_MAP_I18N.en.exportUnmatched="Export unmatched addresses";
 DELIVERY_MAP_I18N.zh.noUnmatched="当前筛选没有已尝试但未匹配的地址。"; DELIVERY_MAP_I18N.en.noUnmatched="No attempted but unmatched addresses in the current filter.";
 DELIVERY_MAP_I18N.zh.regionAll="全部 Region"; DELIVERY_MAP_I18N.en.regionAll="All Regions";
+DELIVERY_MAP_I18N.zh.precisionFull="完整地址查询"; DELIVERY_MAP_I18N.en.precisionFull="Full-address query";
+DELIVERY_MAP_I18N.zh.precisionPostcode="邮编/城市回退"; DELIVERY_MAP_I18N.en.precisionPostcode="Postcode/city fallback";
+DELIVERY_MAP_I18N.zh.precisionCity="城市回退（约略位置）"; DELIVERY_MAP_I18N.en.precisionCity="City fallback (approximate)";
+DELIVERY_MAP_I18N.zh.precisionArea="地区回退（约略位置）"; DELIVERY_MAP_I18N.en.precisionArea="Region fallback (approximate)";
 window.PAGE_I18N = DELIVERY_MAP_I18N;
 
 (function () {
-  const CACHE_KEY = "eupv_delivery_map_coords_v1";
+  const CACHE_KEY = "eupv_delivery_map_coords_v2";
   const GEOCODER_URL = "https://photon.komoot.io/api/";
   const MAX_BATCH = 120;
   const REQUEST_GAP_MS = 1100;
@@ -356,7 +364,8 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   function popupHtml(groups) {
     return groups.map((group) => {
       const fullAddress = [group.detailAddress, group.zip, group.city, group.area, group.country].filter(Boolean).join(", ") || tr("emptyAddress");
-      return '<div class="popup-address"><strong>' + escapeHtml(fullAddress) + '</strong><br>' + escapeHtml(tr("addressOrders", { count:group.rows.length })) + '<br>' + escapeHtml(tr("addressModels", { models:group.models.join(", ") })) + '<br>' + escapeHtml(tr("addressQuantity", { quantity:group.quantity.toLocaleString() })) + '</div>';
+      const precision = group.coords && !group.coords.source ? '<br><span>' + escapeHtml(tr("precision" + (group.coords.precision || "Full"))) + '</span>' : '';
+      return '<div class="popup-address"><strong>' + escapeHtml(fullAddress) + '</strong>' + precision + '<br>' + escapeHtml(tr("addressOrders", { count:group.rows.length })) + '<br>' + escapeHtml(tr("addressModels", { models:group.models.join(", ") })) + '<br>' + escapeHtml(tr("addressQuantity", { quantity:group.quantity.toLocaleString() })) + '</div>';
     }).join("");
   }
 
@@ -365,7 +374,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     const head = '<thead><tr>' + headers.map((key) => '<th>' + escapeHtml(tr(key)) + '</th>').join("") + '</tr></thead>';
     const body = addressGroups.length ? '<tbody>' + addressGroups.map((group) => {
       const fullAddress = group.detailAddress || "";
-      const location = group.coords ? '<span class="pill">' + escapeHtml(tr(group.coords.source ? "sourceCoordinate" : "locationFound")) + '</span>' : '<span class="pill pending">' + escapeHtml(tr(group.query ? "locationMissing" : "locationNoAddress")) + '</span>';
+      const location = group.coords ? '<span class="pill">' + escapeHtml(tr(group.coords.source ? "sourceCoordinate" : ("precision" + (group.coords.precision || "Full")))) + '</span>' : '<span class="pill pending">' + escapeHtml(tr(group.query ? "locationMissing" : "locationNoAddress")) + '</span>';
       return '<tr><td>' + escapeHtml(group.models.join(", ")) + '</td><td>' + escapeHtml(group.country) + '</td><td>' + escapeHtml(group.area) + '</td><td>' + escapeHtml(group.city) + '</td><td class="address-cell">' + escapeHtml(fullAddress) + '</td><td>' + escapeHtml(group.zip) + '</td><td>' + group.rows.length.toLocaleString() + '</td><td>' + group.quantity.toLocaleString() + '</td><td>' + location + '</td></tr>';
     }).join("") + '</tbody>' : '<tbody><tr><td colspan="9" class="empty">' + escapeHtml(tr(sourceRows.length ? "noRows" : "noData")) + '</td></tr></tbody>';
     addressTable.innerHTML = head + body;
@@ -381,7 +390,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     if (version !== renderingId) return;
     addressGroups.forEach((group, index) => {
       group.hash = hashes[index];
-      if (!group.coords && group.hash && geocodeCache[group.hash] && !geocodeCache[group.hash].missing) group.coords = { lat:geocodeCache[group.hash].lat, lon:geocodeCache[group.hash].lon, source:false };
+      if (!group.coords && group.hash && geocodeCache[group.hash] && !geocodeCache[group.hash].missing) group.coords = { lat:geocodeCache[group.hash].lat, lon:geocodeCache[group.hash].lon, precision:geocodeCache[group.hash].precision || "Full", source:false };
     });
     visibleOrderKpi.textContent = filteredRows.length.toLocaleString();
     addressKpi.textContent = addressGroups.length.toLocaleString();
@@ -507,6 +516,21 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     }
   }
 
+  async function requestCoordinatesWithFallback(group) {
+    const attempts = [
+      { query:group.query, precision:"Full" },
+      { query:[group.zip, group.city, group.country].filter(Boolean).join(", "), precision:"Postcode" },
+      { query:[group.city, group.area, group.country].filter(Boolean).join(", "), precision:"City" },
+      { query:[group.area, group.country].filter(Boolean).join(", "), precision:"Area" }
+    ].filter((attempt, index, list) => attempt.query && list.findIndex((other) => other.query.toLowerCase() === attempt.query.toLowerCase()) === index);
+    for (let index = 0; index < attempts.length; index++) {
+      const result = await requestCoordinates(attempts[index].query);
+      if (result) return Object.assign(result, { precision:attempts[index].precision });
+      if (index < attempts.length - 1) await wait(REQUEST_GAP_MS);
+    }
+    return null;
+  }
+
   async function locateFilteredAddresses() {
     if (!consentInput.checked) { setStatus("consentRequired"); return; }
     if (geocoding) return;
@@ -527,11 +551,11 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
         setStatus("geocodeProgress", { current:index + 1, total:batch.length, address:(group.city || group.zip || group.country || tr("emptyAddress")) });
         let coords = null;
         let requestFailed = false;
-        try { coords = await requestCoordinates(group.query); } catch { requestFailed = true; networkFailed = true; }
+        try { coords = await requestCoordinatesWithFallback(group); } catch { requestFailed = true; networkFailed = true; }
         if (coords) {
           group.coords = coords;
           mapped++;
-          if (group.hash) geocodeCache[group.hash] = { lat:coords.lat, lon:coords.lon };
+          if (group.hash) geocodeCache[group.hash] = { lat:coords.lat, lon:coords.lon, precision:coords.precision };
         } else if (!requestFailed) {
           missed++;
           if (group.hash) geocodeCache[group.hash] = { missing:true };
