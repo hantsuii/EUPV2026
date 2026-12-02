@@ -8,8 +8,8 @@ const DELIVERY_MAP_I18N = {
 };
 DELIVERY_MAP_I18N.zh.filtersApplied = "筛选完成：{rows} 行订单，{addresses} 个不同地址。";
 DELIVERY_MAP_I18N.en.filtersApplied = "Filters applied: {rows} order rows across {addresses} unique addresses.";
-DELIVERY_MAP_I18N.zh.mapHelp="先按完整地址定位；无结果时依次回退到邮编/城市、城市、地区。地址列表会标明点位依据，城市和地区定位为约略位置。";
-DELIVERY_MAP_I18N.en.mapHelp="Locations try the full address first, then fall back to postcode/city, city, and region. The address list labels the level used; city and region matches are approximate.";
+DELIVERY_MAP_I18N.zh.mapHelp="先按完整地址定位；无结果时依次回退到邮编/城市、城市、地区。地址列表会标明定位依据，城市和地区为约略位置；点大小按 Quantity 合计缩放。";
+DELIVERY_MAP_I18N.en.mapHelp="Locations try the full address, then postcode/city, city, and region. The list labels approximate fallbacks; marker size scales with total Quantity.";
 DELIVERY_MAP_I18N.zh.providerNote="Photon 每次最多解析 120 个地址；每级查询间隔至少 1.1 秒。地区回退只表示地区范围，不代表具体配送点。地图只加载当前视口所需底图。";
 DELIVERY_MAP_I18N.en.providerNote="Photon processes up to 120 addresses per batch; fallback queries are spaced by at least 1.1 seconds. A region fallback represents an area, not the delivery point. Only visible map tiles are loaded.";
 DELIVERY_MAP_I18N.zh.regionFilter="Region（可多选）"; DELIVERY_MAP_I18N.en.regionFilter="Region (multi-select)";
@@ -21,6 +21,9 @@ DELIVERY_MAP_I18N.zh.precisionFull="完整地址查询"; DELIVERY_MAP_I18N.en.pr
 DELIVERY_MAP_I18N.zh.precisionPostcode="邮编/城市回退"; DELIVERY_MAP_I18N.en.precisionPostcode="Postcode/city fallback";
 DELIVERY_MAP_I18N.zh.precisionCity="城市回退（约略位置）"; DELIVERY_MAP_I18N.en.precisionCity="City fallback (approximate)";
 DELIVERY_MAP_I18N.zh.precisionArea="地区回退（约略位置）"; DELIVERY_MAP_I18N.en.precisionArea="Region fallback (approximate)";
+DELIVERY_MAP_I18N.zh.allocationFilter="Allocation Status（可多选）"; DELIVERY_MAP_I18N.en.allocationFilter="Allocation Status (multi-select)";
+DELIVERY_MAP_I18N.zh.allocationAll="全部 Allocation Status"; DELIVERY_MAP_I18N.en.allocationAll="All Allocation Statuses";
+DELIVERY_MAP_I18N.zh.blankStatus="（空白）"; DELIVERY_MAP_I18N.en.blankStatus="(blank)";
 window.PAGE_I18N = DELIVERY_MAP_I18N;
 
 (function () {
@@ -33,6 +36,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   const statusEl = document.getElementById("status");
   const modelFilter = document.getElementById("modelFilter");
   const regionFilter = document.getElementById("regionFilter");
+  const allocationFilter = document.getElementById("allocationFilter");
   const batchSizeInput = document.getElementById("batchSize");
   const exportUnmatchedBtn = document.getElementById("exportUnmatchedBtn");
   const startDateInput = document.getElementById("startDate");
@@ -51,6 +55,8 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   let selectedModels = new Set();
   let regionOptions = [];
   let selectedRegions = new Set();
+  let allocationOptions = [];
+  let selectedAllocationStatuses = new Set();
   let filteredRows = [];
   let addressGroups = [];
   let geocodeCache = readCache();
@@ -83,6 +89,8 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     endDateInput.disabled = locked || !sourceRows.length;
     clearCacheBtn.disabled = locked;
     modelFilter.style.pointerEvents = locked ? "none" : "";
+    regionFilter.style.pointerEvents = locked ? "none" : "";
+    allocationFilter.style.pointerEvents = locked ? "none" : "";
     modelFilter.setAttribute("aria-disabled", String(locked));
   }
 
@@ -169,6 +177,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     const columns = {
       model:findColumn(headers, ["model"]),
       region:findColumn(headers, ["region", "sales region"]),
+      allocationStatus:findColumn(headers, ["allocation status"]),
       date:findColumn(headers, ["so create date", "order date"]),
       country:findColumn(headers, ["ship to country", "country"]),
       area:findColumn(headers, ["ship to area", "ship to state", "state", "region"]),
@@ -190,6 +199,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       const row = rows[i] || [];
       const model = normalizeText(row[columns.model]);
       const region = columns.region >= 0 ? normalizeText(row[columns.region]) : "";
+      const allocationStatus = columns.allocationStatus >= 0 ? normalizeText(row[columns.allocationStatus]) : "";
       const date = dateString(row[columns.date]);
       if (!model && !date) continue;
       const country = columns.country >= 0 ? normalizeText(row[columns.country]) : "";
@@ -202,7 +212,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       const queryParts = [detailAddress, zip, city, area, country].filter(Boolean);
       const query = queryParts.join(", ");
       const quantity = columns.quantity >= 0 ? (Number(row[columns.quantity]) || 0) : 0;
-      result.push({ model, region, date, country, area, city, detailAddress, zip, quantity, query, locationKey:query.toLowerCase().replace(/\s+/g, " "), sourceLat:latitude, sourceLon:longitude });
+      result.push({ model, region, allocationStatus, date, country, area, city, detailAddress, zip, quantity, query, locationKey:query.toLowerCase().replace(/\s+/g, " "), sourceLat:latitude, sourceLon:longitude });
     }
     return result;
   }
@@ -243,6 +253,15 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     const options = regionOptions.map((region) => '<label class="model-filter-option"><input type="checkbox" value="' + escapeHtml(region) + '"' + (selectedRegions.has(region) ? ' checked' : '') + '><span>' + escapeHtml(region) + '</span></label>').join("");
     const label = selectedRegions.size === regionOptions.length ? tr("regionAll") : tr("selectedModels", {count:selectedRegions.size,total:regionOptions.length});
     regionFilter.innerHTML = '<label>' + escapeHtml(tr("regionFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span>' + escapeHtml(label) + '</span></button><div class="model-filter-menu" popover="manual"><div class="model-filter-actions"><button class="secondary region-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary region-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + options + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
+  }
+
+  function renderAllocationFilter() {
+    const options = allocationOptions.map((value) => {
+      const label = value === "" ? tr("blankStatus") : value;
+      return '<label class="model-filter-option"><input type="checkbox" value="' + escapeHtml(value) + '"' + (selectedAllocationStatuses.has(value) ? ' checked' : '') + '><span>' + escapeHtml(label) + '</span></label>';
+    }).join("");
+    const label = selectedAllocationStatuses.size === allocationOptions.length ? tr("allocationAll") : tr("selectedModels", {count:selectedAllocationStatuses.size,total:allocationOptions.length});
+    allocationFilter.innerHTML = '<label>' + escapeHtml(tr("allocationFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span>' + escapeHtml(label) + '</span></button><div class="model-filter-menu" popover="manual"><div class="model-filter-actions"><button class="secondary allocation-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary allocation-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + options + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
   }
 
   function toggleFilterMenu(root) {
@@ -403,13 +422,16 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       const points = new Map();
       addressGroups.filter((group) => group.coords).forEach((group) => {
         const pointKey = group.coords.lat.toFixed(5) + "," + group.coords.lon.toFixed(5);
-        if (!points.has(pointKey)) points.set(pointKey, { lat:group.coords.lat, lon:group.coords.lon, groups:[] });
+        if (!points.has(pointKey)) points.set(pointKey, { lat:group.coords.lat, lon:group.coords.lon, groups:[], quantity:0 });
         points.get(pointKey).groups.push(group);
+        points.get(pointKey).quantity += Math.max(0, Number(group.quantity) || 0);
       });
       const bounds = [];
+      const maxQuantity = Math.max(0, ...Array.from(points.values(), (point) => point.quantity));
       points.forEach((point) => {
-        const lineCount = point.groups.reduce((sum, group) => sum + group.rows.length, 0);
-        L.circleMarker([point.lat, point.lon], { radius:Math.min(16, 6 + Math.log2(lineCount + 1)), color:"#fff", weight:2, fillColor:"#2078d4", fillOpacity:.88 })
+        const quantityRatio = maxQuantity > 0 ? point.quantity / maxQuantity : 0;
+        const radius = 6 + 14 * Math.sqrt(quantityRatio);
+        L.circleMarker([point.lat, point.lon], { radius, color:"#fff", weight:2, fillColor:"#2078d4", fillOpacity:.88 })
           .bindPopup(popupHtml(point.groups), { maxWidth:360 })
           .addTo(markerLayer);
         bounds.push([point.lat, point.lon]);
@@ -429,7 +451,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     const start = startDateInput.value;
     const end = endDateInput.value;
     if (start && end && start > end) { setStatus("invalidRange"); return; }
-    filteredRows = sourceRows.filter((row) => selectedModels.has(row.model) && (!regionOptions.length || selectedRegions.has(row.region)) && row.date && (!start || row.date >= start) && (!end || row.date <= end));
+    filteredRows = sourceRows.filter((row) => selectedModels.has(row.model) && (!regionOptions.length || selectedRegions.has(row.region)) && (!allocationOptions.length || selectedAllocationStatuses.has(row.allocationStatus)) && row.date && (!start || row.date >= start) && (!end || row.date <= end));
     if (filteredRows.length) setStatus("filtersApplied", { rows:filteredRows.length.toLocaleString(), addresses:buildAddressGroups(filteredRows).length.toLocaleString() });
     else setStatus("noRows");
     renderResults();
@@ -453,6 +475,8 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       selectedModels = new Set(modelOptions);
       regionOptions = Array.from(new Set(sourceRows.map((row) => row.region).filter(Boolean))).sort((a, b) => a.localeCompare(b));
       selectedRegions = new Set(regionOptions);
+      allocationOptions = Array.from(new Set(sourceRows.map((row) => row.allocationStatus))).sort((a, b) => a.localeCompare(b));
+      selectedAllocationStatuses = new Set(allocationOptions);
       const dates = sourceRows.map((row) => row.date).filter(Boolean).sort();
       startDateInput.value = dates[0] || "";
       endDateInput.value = dates[dates.length - 1] || "";
@@ -466,6 +490,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       locateBtn.disabled = false;
       renderModelFilter();
       renderRegionFilter();
+      renderAllocationFilter();
       filteredRows = sourceRows.slice();
       const dateRange = (dates[0] || "—") + " to " + (dates[dates.length - 1] || "—");
       setStatus("workbookReady", { rows:sourceRows.length.toLocaleString(), models:modelOptions.length.toLocaleString(), start:dates[0] || "—", end:dates[dates.length - 1] || "—" });
@@ -477,12 +502,15 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       selectedModels.clear();
       regionOptions = [];
       selectedRegions.clear();
+      allocationOptions = [];
+      selectedAllocationStatuses.clear();
       filteredRows = [];
       startDateInput.disabled = true;
       endDateInput.disabled = true;
       applyBtn.disabled = true;
       renderModelFilter();
       renderRegionFilter();
+      renderAllocationFilter();
       renderResults();
       setStatus("uploadFailed", { error:error && error.message ? error.message : String(error) });
     } finally {
@@ -598,6 +626,18 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     if (event.target.closest(".region-clear-all")) { regionFilter.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked=false; }); return; }
     if (event.target.closest(".model-filter-apply")) { selectedRegions=new Set(Array.from(regionFilter.querySelectorAll("input:checked")).map((box)=>box.value)); regionFilter.querySelector(".model-filter-menu")?.hidePopover(); regionFilter.classList.remove("open"); const span=regionFilter.querySelector(".model-filter-toggle span"); if(span) span.textContent=selectedRegions.size===regionOptions.length?tr("regionAll"):tr("selectedModels",{count:selectedRegions.size,total:regionOptions.length}); }
   });
+  allocationFilter.addEventListener("click", (event) => {
+    if (event.target.closest(".model-filter-toggle")) { toggleFilterMenu(allocationFilter); return; }
+    if (event.target.closest(".allocation-select-all")) { allocationFilter.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked=true; }); return; }
+    if (event.target.closest(".allocation-clear-all")) { allocationFilter.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked=false; }); return; }
+    if (event.target.closest(".model-filter-apply")) {
+      selectedAllocationStatuses = new Set(Array.from(allocationFilter.querySelectorAll("input:checked")).map((box) => box.value));
+      allocationFilter.querySelector(".model-filter-menu")?.hidePopover(); allocationFilter.classList.remove("open");
+      const span = allocationFilter.querySelector(".model-filter-toggle span");
+      if (span) span.textContent = selectedAllocationStatuses.size === allocationOptions.length ? tr("allocationAll") : tr("selectedModels", {count:selectedAllocationStatuses.size,total:allocationOptions.length});
+    }
+  });
+  document.addEventListener("click", (event) => { if (!allocationFilter.contains(event.target) && !event.target.closest(".model-filter-menu")) { allocationFilter.querySelector(".model-filter-menu")?.hidePopover(); allocationFilter.classList.remove("open"); } });
   document.addEventListener("click", (event) => { if (!regionFilter.contains(event.target) && !event.target.closest(".model-filter-menu")) { regionFilter.querySelector(".model-filter-menu")?.hidePopover(); regionFilter.classList.remove("open"); } });
   locateBtn.addEventListener("click", locateFilteredAddresses);
   exportUnmatchedBtn.addEventListener("click", exportUnmatched);
@@ -608,6 +648,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     statusEl.textContent = tr(statusKey, statusParams);
     if (modelOptions.length) renderModelFilter();
     if (regionOptions.length) renderRegionFilter();
+    if (allocationOptions.length) renderAllocationFilter();
     renderAddressTable();
     if (sourceRows.length) renderResults();
     else if (typeof window.L !== "undefined" && !map) initializeMap();
