@@ -227,14 +227,34 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       const checked = selectedModels.has(model) ? " checked" : "";
       return '<label class="model-filter-option" data-search="' + escapeHtml(model.toLowerCase()) + '"><input type="checkbox" value="' + escapeHtml(model) + '"' + checked + '><span>' + escapeHtml(model) + '</span></label>';
     }).join("");
-    modelFilter.innerHTML = '<label>' + escapeHtml(tr("modelFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span></span></button><div class="model-filter-menu"><input class="model-filter-search" type="text" placeholder="' + escapeHtml(tr("modelSearch")) + '"><div class="model-filter-actions"><button class="secondary model-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary model-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + (options || '<span class="model-filter-option">' + escapeHtml(tr("noData")) + '</span>') + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
+    modelFilter.innerHTML = '<label>' + escapeHtml(tr("modelFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span></span></button><div class="model-filter-menu" popover="manual"><input class="model-filter-search" type="text" placeholder="' + escapeHtml(tr("modelSearch")) + '"><div class="model-filter-actions"><button class="secondary model-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary model-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + (options || '<span class="model-filter-option">' + escapeHtml(tr("noData")) + '</span>') + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
     setModelFilterLabel();
   }
 
   function renderRegionFilter() {
     const options = regionOptions.map((region) => '<label class="model-filter-option"><input type="checkbox" value="' + escapeHtml(region) + '"' + (selectedRegions.has(region) ? ' checked' : '') + '><span>' + escapeHtml(region) + '</span></label>').join("");
     const label = selectedRegions.size === regionOptions.length ? tr("regionAll") : tr("selectedModels", {count:selectedRegions.size,total:regionOptions.length});
-    regionFilter.innerHTML = '<label>' + escapeHtml(tr("regionFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span>' + escapeHtml(label) + '</span></button><div class="model-filter-menu"><div class="model-filter-actions"><button class="secondary region-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary region-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + options + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
+    regionFilter.innerHTML = '<label>' + escapeHtml(tr("regionFilter")) + '</label><button class="model-filter-toggle secondary" type="button"><span>' + escapeHtml(label) + '</span></button><div class="model-filter-menu" popover="manual"><div class="model-filter-actions"><button class="secondary region-select-all" type="button">' + escapeHtml(tr("selectAll")) + '</button><button class="secondary region-clear-all" type="button">' + escapeHtml(tr("clearAll")) + '</button></div><div class="model-filter-options">' + options + '</div><button class="model-filter-apply" type="button">' + escapeHtml(tr("apply")) + '</button></div>';
+  }
+
+  function toggleFilterMenu(root) {
+    const menu = root.querySelector(".model-filter-menu");
+    const trigger = root.querySelector(".model-filter-toggle");
+    if (!menu || !trigger) return;
+    const isOpen = menu.matches(":popover-open");
+    document.querySelectorAll(".model-filter-menu:popover-open").forEach((openMenu) => openMenu.hidePopover());
+    document.querySelectorAll(".model-filter.open").forEach((openRoot) => openRoot.classList.remove("open"));
+    if (isOpen) return;
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = Math.min(360, window.innerWidth - 24);
+    const menuHeight = Math.min(menu.scrollHeight || 360, window.innerHeight * 0.6, 480);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
+    const below = window.innerHeight - rect.bottom - 8;
+    const top = below >= Math.min(menuHeight, 260) ? rect.bottom + 6 : Math.max(12, rect.top - menuHeight - 6);
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+    menu.showPopover();
+    root.classList.add("open");
   }
 
   function exportUnmatched() {
@@ -251,7 +271,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   function attachModelFilterEvents() {
     modelFilter.addEventListener("click", (event) => {
       if (event.target.closest(".model-filter-toggle")) {
-        modelFilter.classList.toggle("open");
+        toggleFilterMenu(modelFilter);
         const search = modelFilter.querySelector(".model-filter-search");
         if (modelFilter.classList.contains("open") && search) search.focus();
         return;
@@ -266,7 +286,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       }
       if (event.target.closest(".model-filter-apply")) {
         selectedModels = new Set(Array.from(modelFilter.querySelectorAll(".model-filter-options input:checked")).map((box) => box.value));
-        modelFilter.classList.remove("open");
+        modelFilter.querySelector(".model-filter-menu")?.hidePopover(); modelFilter.classList.remove("open");
         setModelFilterLabel();
       }
     });
@@ -276,7 +296,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       modelFilter.querySelectorAll(".model-filter-option[data-search]").forEach((item) => { item.hidden = !item.dataset.search.includes(query); });
     });
     document.addEventListener("click", (event) => {
-      if (!modelFilter.contains(event.target)) modelFilter.classList.remove("open");
+      if (!modelFilter.contains(event.target) && !event.target.closest(".model-filter-menu")) { modelFilter.querySelector(".model-filter-menu")?.hidePopover(); modelFilter.classList.remove("open"); }
     });
   }
 
@@ -536,12 +556,12 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   fileInput.addEventListener("change", () => { if (fileInput.files && fileInput.files.length) setStatus("statusInitial"); });
   applyBtn.addEventListener("click", applyFilters);
   regionFilter.addEventListener("click", (event) => {
-    if (event.target.closest(".model-filter-toggle")) { regionFilter.classList.toggle("open"); return; }
+    if (event.target.closest(".model-filter-toggle")) { toggleFilterMenu(regionFilter); return; }
     if (event.target.closest(".region-select-all")) { regionFilter.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked=true; }); return; }
     if (event.target.closest(".region-clear-all")) { regionFilter.querySelectorAll("input[type=checkbox]").forEach((box) => { box.checked=false; }); return; }
-    if (event.target.closest(".model-filter-apply")) { selectedRegions=new Set(Array.from(regionFilter.querySelectorAll("input:checked")).map((box)=>box.value)); regionFilter.classList.remove("open"); const span=regionFilter.querySelector(".model-filter-toggle span"); if(span) span.textContent=selectedRegions.size===regionOptions.length?tr("regionAll"):tr("selectedModels",{count:selectedRegions.size,total:regionOptions.length}); }
+    if (event.target.closest(".model-filter-apply")) { selectedRegions=new Set(Array.from(regionFilter.querySelectorAll("input:checked")).map((box)=>box.value)); regionFilter.querySelector(".model-filter-menu")?.hidePopover(); regionFilter.classList.remove("open"); const span=regionFilter.querySelector(".model-filter-toggle span"); if(span) span.textContent=selectedRegions.size===regionOptions.length?tr("regionAll"):tr("selectedModels",{count:selectedRegions.size,total:regionOptions.length}); }
   });
-  document.addEventListener("click", (event) => { if (!regionFilter.contains(event.target)) regionFilter.classList.remove("open"); });
+  document.addEventListener("click", (event) => { if (!regionFilter.contains(event.target) && !event.target.closest(".model-filter-menu")) { regionFilter.querySelector(".model-filter-menu")?.hidePopover(); regionFilter.classList.remove("open"); } });
   locateBtn.addEventListener("click", locateFilteredAddresses);
   exportUnmatchedBtn.addEventListener("click", exportUnmatched);
   clearCacheBtn.addEventListener("click", clearCoordinateCache);
