@@ -285,7 +285,9 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
         return;
       }
       if (event.target.closest(".model-filter-apply")) {
-        selectedModels = new Set(Array.from(modelFilter.querySelectorAll(".model-filter-options input:checked")).map((box) => box.value));
+        const searchQuery = normalizeText(modelFilter.querySelector(".model-filter-search")?.value).toLowerCase();
+        const boxes = Array.from(modelFilter.querySelectorAll(".model-filter-options input"));
+        selectedModels = new Set(boxes.filter((box) => box.checked && (!searchQuery || !box.closest(".model-filter-option").hidden)).map((box) => box.value));
         modelFilter.querySelector(".model-filter-menu")?.hidePopover(); modelFilter.classList.remove("open");
         setModelFilterLabel();
       }
@@ -299,6 +301,17 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       if (!modelFilter.contains(event.target) && !event.target.closest(".model-filter-menu")) { modelFilter.querySelector(".model-filter-menu")?.hidePopover(); modelFilter.classList.remove("open"); }
     });
   }
+
+  function closeFilterPopovers() {
+    document.querySelectorAll(".model-filter-menu:popover-open").forEach((menu) => menu.hidePopover());
+    document.querySelectorAll(".model-filter.open").forEach((root) => root.classList.remove("open"));
+  }
+
+  window.addEventListener("scroll", (event) => {
+    if (event.target && event.target.closest && event.target.closest(".model-filter-menu")) return;
+    closeFilterPopovers();
+  }, true);
+  window.addEventListener("resize", closeFilterPopovers);
 
   function addressQuery(group) {
     return [group.detailAddress, group.zip, group.city, group.area, group.country].filter(Boolean).join(", ").replace(/[\r\n]+/g, " ").slice(0, 500);
