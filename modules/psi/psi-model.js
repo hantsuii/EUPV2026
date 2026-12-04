@@ -13,7 +13,7 @@ const SOURCES={
 const TYPES={financial:'财务库存',movements:'出入库单据',purchase:'采购单详情',sales:'销售订单',forecast:'销售预测'};
 const COUNTRIES={FR:'France',NL:'NL',IT:'Italy',UK:'UK',ES:'ES',DE:'DE'};
 const text=v=>v==null?'':String(v).trim(),normalized=v=>text(v).replace(/\s+/g,'').toLowerCase();
-function country(v){v=text(v);for(const [pattern,code] of [[/法国|france|^fr$/i,'FR'],[/荷兰|netherlands|^nl$/i,'NL'],[/意大利|italy|^it$/i,'IT'],[/英国|unitedkingdom|^uk$/i,'UK'],[/西班牙|spain|^es$/i,'ES'],[/德国|germany|^de$/i,'DE']])if(pattern.test(v))return code;return '';}
+function country(v){v=text(v);for(const [pattern,code] of [[/法国|france|^fr$/i,'FR'],[/荷兰|netherlands?|^nl$/i,'NL'],[/意大利|italy|^it$/i,'IT'],[/英国|united\s*kingdom|^uk$/i,'UK'],[/西班牙|spain|^es$/i,'ES'],[/德国|germany|^de$/i,'DE']])if(pattern.test(v))return code;return '';}
 function col(n){let s='';for(;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s;}
 function serial(v){if(v instanceof Date)return Math.round((Date.UTC(v.getUTCFullYear(),v.getUTCMonth(),v.getUTCDate())-Date.UTC(1899,11,30))/86400000);if(typeof v==='number')return v;const m=text(v).match(/^(\d{4})[-/](\d{1,2})(?:[-/](\d{1,2}))?/);if(!m)throw new Error('无效日期：'+v);return serial(new Date(Date.UTC(+m[1],+m[2]-1,+(m[3]||1))));}
 const monthOf=v=>new Date((serial(v)-25569)*86400000).toISOString().slice(0,7);

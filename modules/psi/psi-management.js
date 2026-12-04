@@ -2,7 +2,7 @@ import {buildSkuLookup} from '../stock/stock-analysis-js.js';
 const M=window.PSIModel,$=id=>document.getElementById(id);
 const BASE='../../templates/psi/';
 let registry,lookup,lastResult,folderHandle,downloadURL,financePreview;
-let stockTemplateBytes;
+let stockTemplateBytes,warehouseMapBytes,warehouseCountryMap=new Map();
 const selected={},statusEl=$('status'),L=(zh,en)=>window.appI18n?.language==='en'?en:zh;
 let lastStatus={message:'正在加载模板及 SKU 映射…',english:'Loading templates and SKU mapping…',error:false};
 function status(message,error=false,english=message){lastStatus={message,english,error};statusEl.textContent=L(message,english);statusEl.classList.toggle('error',error);}
@@ -26,6 +26,53 @@ function amount(value,unit,sku,label){
  if(unit==='件'&&bin)return value*bin/1e6;
  throw new Error(label+' 无法确定 MW 或件数换算系数：'+sku);
 }
+function parseWarehouseMap(bytes){
+ const wb=read(bytes),data=rows(wb,wb.SheetNames[0]),header=data.findIndex(r=>r.some(v=>M.normalized(v)==='warehousename'));
+ if(header<0)throw new Error('特殊仓库归属表缺少 Warehouse Name 表头');
+ const h=data[header],wh=h.findIndex(v=>M.normalized(v)==='warehousename'),region=h.findIndex(v=>['region','country','国家'].includes(M.normalized(v)));
+ if(region<0)throw new Error('特殊仓库归属表缺少 Region 表头');
+ const map=new Map();
+ for(const r of data.slice(header+1)){const name=M.text(r[wh]),code=M.country(r[region]);if(name&&code)map.set(M.normalized(name),code);}
+ return map;
+}
+async function loadWarehouseMap(){
+ if(folderHandle){
+  try{const handle=await folderHandle.getFileHandle(registry.warehouseCountryMap),file=await handle.getFile();warehouseMapBytes=new Uint8Array(await file.arrayBuffer());}
+  catch(e){if(e.name!=='NotFoundError')throw e;await writeFile(folderHandle,[registry.warehouseCountryMap],warehouseMapBytes);}
+ }
+ warehouseCountryMap=parseWarehouseMap(warehouseMapBytes);return warehouseCountryMap;
+}
+function rawMovements(wb,warehouseMap){
+ let data,sheetName,at=-1;
+ for(const name of wb.SheetNames){const candidate=rows(wb,name),found=candidate.findIndex(r=>r.some(v=>M.normalized(v)==='sourcetype')&&r.some(v=>M.normalized(v)==='salesorganization'));if(found>=0){data=candidate;sheetName=name;at=found;break;}}
+ if(at<0)throw new Error('库存移动表缺少 Source type / Sales Organization 表头');
+ const h=data[at],find=(...names)=>h.findIndex(v=>names.some(n=>M.normalized(v)===M.normalized(n))),required=(...names)=>{const ix=find(...names);if(ix<0)throw new Error(sheetName+' 缺少 '+names[0]);return ix;};
+ const source=required('Source type'),business=required('Business type'),sales=required('Sales Organization'),warehouse=required('Warehouse Name'),skuCol=required('SKU No'),model=required('Product Model'),qty=required('Quantity'),unit=required('Unit'),date=required('Posting Date'),document=find('Document'),sourceOrder=find('Source Order Number');
+ const ignoredSales=new Set(['china','businessplanningdepartment']),ignoredSources=new Set(['purchaseorder','purchasereturnorder']),includedSources=new Set(['deliverynotice','dnreturnform','transferringorderno.','write-offorder','surplusorder']),supplyBusinesses=new Set(['purchasetransfer(in)','采购调拨（跨法人）入库']);
+ const result=[],catalog=new Map(),stats={inputRows:0,keptRows:0,filteredSales:0,filteredSource:0,filteredArrival:0};
+ for(let i=at+1;i<data.length;i++){
+  const r=data[i];if(!r.some(v=>v!=null&&v!==''))continue;stats.inputRows++;
+  const salesName=M.text(r[sales]),sourceName=M.text(r[source]),businessName=M.text(r[business]),warehouseName=M.text(r[warehouse]);
+  if(ignoredSales.has(M.normalized(salesName))){stats.filteredSales++;continue;}
+  if(ignoredSources.has(M.normalized(sourceName))||!includedSources.has(M.normalized(sourceName))){stats.filteredSource++;continue;}
+  if(/arrival\s*plan/i.test(warehouseName)){stats.filteredArrival++;continue;}
+  if(M.normalized(businessName)==='purchasetransfer(out)')continue;
+  const region=M.country(salesName)||warehouseMap.get(M.normalized(warehouseName));
+  if(!region)throw new Error(sheetName+' 第 '+(i+1)+' 行无法确定国家：Sales Organization='+salesName+'，Warehouse Name='+warehouseName+'。请更新 '+registry.warehouseCountryMap);
+  const sku=M.text(r[skuCol]).toUpperCase();if(!sku||!warehouseName)throw new Error(sheetName+' 第 '+(i+1)+' 行缺少 SKU 或 Warehouse Name');
+  const rawQty=r[qty];if(typeof rawQty!=='number'||!Number.isFinite(rawQty))throw new Error(sheetName+' 第 '+(i+1)+' 行 Quantity 缺少数值');if(rawQty===0)continue;
+  const sourceKey=M.normalized(sourceName),businessKey=M.normalized(businessName);let kind;
+  if(sourceKey==='deliverynotice')kind='出库';
+  else if(sourceKey==='dnreturnform'||supplyBusinesses.has(businessKey))kind='入库';
+  else kind=rawQty>0?'调入':'调出';
+  const unitName=M.text(r[unit]).toUpperCase(),quantity=amount(Math.abs(rawQty),unitName==='PC'||unitName==='EA'?'件':unitName,sku,sheetName+' 第 '+(i+1)+' 行 Quantity');
+  const id=M.text(document>=0?r[document]:null)||M.text(sourceOrder>=0?r[sourceOrder]:null)||'MOVEMENT';
+  result.push([id,i+1,M.serial(r[date]),region,warehouseName,sku,kind,quantity,'已确认']);
+  const mapped=lookup.get(sku);catalog.set(M.key(region,warehouseName,sku),[region,warehouseName,mapped?.Brand||'',mapped?.Model||M.text(r[model])||'未匹配',sku,mapped?.Bin||null]);stats.keptRows++;
+ }
+ return {rows:result,catalog:[...catalog.values()],stats};
+}
+function isRawMovementWorkbook(wb){return wb.SheetNames.some(name=>rows(wb,name).some(r=>r.some(v=>M.normalized(v)==='sourcetype')&&r.some(v=>M.normalized(v)==='salesorganization')));}
 function standard(wb,type){
  const name=M.TYPES[type],sheet=wb.Sheets[name]?name:wb.SheetNames[0],data=rows(wb,sheet);
  const at=data.findIndex(r=>r.some(v=>/^(sku|skuno\.?|物料)$/i.test(M.normalized(v))));
@@ -170,7 +217,15 @@ async function generate(event){
   if(financial){data.financial=merge(data.financial||[],financial.rows,'financial',settings.month);financial.catalog.forEach(r=>catalog.set(M.key(r[0],r[1],r[4]),r));issues.push(...financial.issues);registrations.push(['财务库存',financial.name,financial.month,financial.rows.length,'CLASS=PV，Destination Org 排除规则','MW 使用财务原字段']);toSave.push(['financial',financial.month,financial.name,financial.bytes]);}
   for(const type of ['movements','purchase','sales','forecast']){
    const file=selected[type];
-   if(file){const bytes=new Uint8Array(await file.arrayBuffer()),incoming=standard(read(bytes),type);data[type]=merge(data[type]||[],incoming,type,settings.month);data.coverage[type]=true;registrations.push([M.TYPES[type],file.name,settings.month,incoming.length,'当前及未来快照替换；历史保留','同一单据行去重']);toSave.push([type,settings.month,file.name,bytes]);}
+   if(file){
+    const bytes=new Uint8Array(await file.arrayBuffer()),wb=read(bytes);let incoming,sourceRule='当前及未来快照替换；历史保留',sourceNote='同一单据行去重';
+    if(type==='movements'&&isRawMovementWorkbook(wb)){
+     const parsed=rawMovements(wb,await loadWarehouseMap());incoming=parsed.rows;parsed.catalog.forEach(r=>catalog.set(M.key(r[0],r[1],r[4]),r));
+     sourceRule='原始库存移动表过滤后导入；当前及未来快照替换';sourceNote='保留 '+parsed.stats.keptRows+' 行；销售出库/退货、采购调拨入库及其他调拨分类';
+    }else incoming=standard(wb,type);
+    if(type==='movements')for(const r of incoming){const sku=r[5],mapped=lookup.get(sku);const k=M.key(r[3],r[4],sku);if(!catalog.has(k))catalog.set(k,[r[3],r[4],mapped?.Brand||'',mapped?.Model||'未匹配',sku,mapped?.Bin||null]);}
+    data[type]=merge(data[type]||[],incoming,type,settings.month);data.coverage[type]=true;registrations.push([M.TYPES[type],file.name,settings.month,incoming.length,sourceRule,sourceNote]);toSave.push([type,settings.month,file.name,bytes]);
+   }
    else if($('zero-'+type).checked){data[type]=(data[type]||[]).filter(r=>M.monthOf(type==='forecast'?r[0]:r[2])<settings.month);data.coverage[type]=true;registrations.push([M.TYPES[type],'人工确认无记录',settings.month,0,'当前及未来按零计算','']);}
    else{data[type]||=[];registrations.push([M.TYPES[type],data[type].length?'沿用上月来源':'未提供',settings.month,data[type].length,'未提供不视为零','']);}
   }
@@ -196,7 +251,7 @@ $('financeMonth').value=M.addMonth($('month').value,-1);
 for(const type of ['financial','movements','purchase','sales','forecast','previous'])$('file-'+type).addEventListener('change',()=>{selected[type]=$('file-'+type).files[0];if(type==='financial')refreshFinancial();});
 $('month').addEventListener('change',()=>{$('financeMonth').value=M.addMonth($('month').value,-1);refreshFinancial();$('downloadLink').hidden=true;});
 $('financeMonth').addEventListener('change',refreshFinancial);$('templateForm').addEventListener('submit',generate);
-$('chooseFolder').addEventListener('click',async()=>{try{if(!window.showDirectoryPicker)throw new Error('当前浏览器不支持工作文件夹，请使用 Chrome / Edge；仍可下载文件。');folderHandle=await window.showDirectoryPicker({mode:'readwrite'});$('folderStatus').textContent='工作文件夹：'+folderHandle.name+'（sources / templates / history）';}catch(e){if(e.name!=='AbortError')status(e.message,true);}});
-window.PSIApp={buildWorkbook,previous,standard,selectFinancialSheet,writeFile,setRegistry:r=>registry=r};
+$('chooseFolder').addEventListener('click',async()=>{try{if(!window.showDirectoryPicker)throw new Error('当前浏览器不支持工作文件夹，请使用 Chrome / Edge；仍可下载文件。');folderHandle=await window.showDirectoryPicker({mode:'readwrite'});await loadWarehouseMap();$('folderStatus').textContent='工作文件夹：'+folderHandle.name+'（sources / templates / history；'+registry.warehouseCountryMap+' 可维护特殊仓库归属）';}catch(e){if(e.name!=='AbortError')status(e.message,true);}});
+window.PSIApp={buildWorkbook,previous,standard,rawMovements,parseWarehouseMap,selectFinancialSheet,writeFile,setRegistry:r=>registry=r};
 window.addEventListener('app-language-change',()=>{status(lastStatus.message,lastStatus.error,lastStatus.english);paintFinancial(financePreview);});
-(async()=>{try{registry=await(await fetch(BASE+'registry.json',{cache:'no-store'})).json();stockTemplateBytes=await bytesAt('../../templates/stock_template.xlsx');const stock=new ExcelJS.Workbook();await stock.xlsx.load(stockTemplateBytes);lookup=buildSkuLookup(stock).lookup;await refreshFinancial();$('generateBtn').disabled=false;status('已加载库存模块的 SKU 映射和 PSI 模板。可新建，或载入上月 PSI 后继续。',false,'Stock SKU mapping and PSI template loaded. Create a PSI or continue a previous file.');}catch(e){status(e.message,true);}})();
+(async()=>{try{registry=await(await fetch(BASE+'registry.json',{cache:'no-store'})).json();stockTemplateBytes=await bytesAt('../../templates/stock_template.xlsx');warehouseMapBytes=await bytesAt(BASE+registry.warehouseCountryMap);const stock=new ExcelJS.Workbook();await stock.xlsx.load(stockTemplateBytes);lookup=buildSkuLookup(stock).lookup;await loadWarehouseMap();await refreshFinancial();$('generateBtn').disabled=false;status('已加载库存模块的 SKU 映射、特殊仓库归属和 PSI 模板。可新建，或载入上月 PSI 后继续。',false,'Stock SKU mapping, special warehouse ownership and PSI template loaded. Create a PSI or continue a previous file.');}catch(e){status(e.message,true);}})();
