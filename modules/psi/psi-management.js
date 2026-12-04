@@ -49,7 +49,7 @@ function rawMovements(wb,warehouseMap){
  const h=data[at],find=(...names)=>h.findIndex(v=>names.some(n=>M.normalized(v)===M.normalized(n))),required=(...names)=>{const ix=find(...names);if(ix<0)throw new Error(sheetName+' 缺少 '+names[0]);return ix;};
  const source=required('Source type'),business=required('Business type'),sales=required('Sales Organization'),warehouse=required('Warehouse Name'),skuCol=required('SKU No'),model=required('Product Model'),category=required('Category'),qty=required('Quantity'),unit=required('Unit'),date=required('Posting Date'),document=find('Document'),sourceOrder=find('Source Order Number');
  const ignoredSales=new Set(['china','businessplanningdepartment']),ignoredSources=new Set(['purchaseorder','purchasereturnorder']),includedSources=new Set(['deliverynotice','dnreturnform','transferringorderno.','write-offorder','surplusorder']),supplyBusinesses=new Set(['purchasetransfer(in)','采购调拨（跨法人）入库']);
- const result=[],catalog=new Map(),stats={inputRows:0,keptRows:0,filteredSales:0,filteredSource:0,filteredArrival:0};
+ const result=[],catalog=new Map(),issues=[],stats={inputRows:0,keptRows:0,filteredSales:0,filteredSource:0,filteredArrival:0};
  for(let i=at+1;i<data.length;i++){
   const r=data[i];if(!r.some(v=>v!=null&&v!==''))continue;stats.inputRows++;
   const salesName=M.text(r[sales]),sourceName=M.text(r[source]),businessName=M.text(r[business]),warehouseName=M.text(r[warehouse]),categoryName=M.text(r[category]);
@@ -66,12 +66,15 @@ function rawMovements(wb,warehouseMap){
   if(sourceKey==='deliverynotice')kind='出库';
   else if(sourceKey==='dnreturnform'||supplyBusinesses.has(businessKey))kind='入库';
   else kind=rawQty>0?'调入':'调出';
-  const unitName=M.text(r[unit]).toUpperCase(),quantity=amount(Math.abs(rawQty),unitName==='PC'||unitName==='EA'?'件':unitName,sku,sheetName+' 第 '+(i+1)+' 行 Quantity');
+  const unitName=M.text(r[unit]).toUpperCase();
+  let quantity;
+  try{quantity=amount(Math.abs(rawQty),unitName==='PC'||unitName==='EA'?'件':unitName,sku,sheetName+' 第 '+(i+1)+' 行 Quantity');}
+  catch(error){issues.push({row:i+1,sku,region,warehouse:warehouseName,quantity:rawQty,unit:unitName,reason:error.message});continue;}
   const id=M.text(document>=0?r[document]:null)||M.text(sourceOrder>=0?r[sourceOrder]:null)||'MOVEMENT';
   result.push([id,i+1,M.serial(r[date]),region,warehouseName,sku,kind,quantity,'已确认']);
   const mapped=lookup.get(sku);catalog.set(M.key(region,warehouseName,sku),[region,warehouseName,mapped?.Brand||'',mapped?.Model||M.text(r[model])||'未匹配',sku,mapped?.Bin||null]);stats.keptRows++;
  }
- return {rows:result,catalog:[...catalog.values()],stats};
+ return {rows:result,catalog:[...catalog.values()],issues,stats};
 }
 function isRawMovementWorkbook(wb){return wb.SheetNames.some(name=>rows(wb,name).some(r=>r.some(v=>M.normalized(v)==='sourcetype')&&r.some(v=>M.normalized(v)==='salesorganization')));}
 function standard(wb,type){
@@ -203,7 +206,7 @@ async function buildWorkbook(settings,data,catalog,history=[],registrations=[],i
  for(const [type,r] of Object.entries({movements:11,purchase:12,sales:13,forecast:14}))p.getCell('B'+r).value=Boolean(data.coverage?.[type]||(type==='movements'?data.movements?.some(row=>M.monthOf(row[2])===settings.month):data[type]?.length));
  for(const d of definitions)styleOutput(wb.getWorksheet(d.name),d,spec,result);
  const register=wb.getWorksheet('来源登记');register.getColumn(5).width=46;register.getColumn(6).width=46;for(const row of registrations){const added=register.addRow(row);added.height=38;added.getCell(5).alignment={wrapText:true,vertical:'middle'};added.getCell(6).alignment={wrapText:true,vertical:'middle'};}
- const audit=wb.getWorksheet('校验');for(const entry of issues)audit.addRow([entry.sku,entry.region||M.country(entry.destination),entry.destination||'',entry.mw,entry.reason,'保留财务数量，未删除 SKU']);
+ const audit=wb.getWorksheet('校验');for(const entry of issues)audit.addRow([entry.sku,entry.region||M.country(entry.destination),entry.warehouse||entry.destination||'',entry.mw??entry.quantity,entry.reason,entry.unit?'原始数量 '+entry.quantity+' '+entry.unit+'，未导入':'保留财务数量，未删除 SKU']);
  for(const entry of result.baselineStatus.filter(r=>r.source.includes('待财务')))audit.addRow([entry.sku,entry.region,entry.warehouse,'','待财务确认',entry.source]);
  wb.calcProperties={fullCalcOnLoad:true,forceFullCalc:true,calcMode:'auto'};
  return {bytes:await wb.xlsx.writeBuffer(),workbook:wb,spec,result,templateBytes};
@@ -222,8 +225,8 @@ async function generate(event){
    if(file){
     const bytes=new Uint8Array(await file.arrayBuffer()),wb=read(bytes);let incoming,sourceRule='当前及未来快照替换；历史保留',sourceNote='同一单据行去重';
     if(type==='movements'&&isRawMovementWorkbook(wb)){
-     const parsed=rawMovements(wb,await loadWarehouseMap());incoming=parsed.rows;parsed.catalog.forEach(r=>catalog.set(M.key(r[0],r[1],r[4]),r));
-     sourceRule='原始库存移动表过滤后导入；当前及未来快照替换';sourceNote='保留 '+parsed.stats.keptRows+' 行；销售出库/退货、采购调拨入库及其他调拨分类';
+     const parsed=rawMovements(wb,await loadWarehouseMap());incoming=parsed.rows;issues.push(...parsed.issues);parsed.catalog.forEach(r=>catalog.set(M.key(r[0],r[1],r[4]),r));
+     sourceRule='原始库存移动表过滤后导入；当前及未来快照替换';sourceNote='保留 '+parsed.stats.keptRows+' 行；跳过并登记 '+parsed.issues.length+' 行无法换算的数量';
     }else incoming=standard(wb,type);
     if(type==='movements')for(const r of incoming){const sku=r[5],mapped=lookup.get(sku);const k=M.key(r[3],r[4],sku);if(!catalog.has(k))catalog.set(k,[r[3],r[4],mapped?.Brand||'',mapped?.Model||'未匹配',sku,mapped?.Bin||null]);}
     data[type]=merge(data[type]||[],incoming,type,settings.month);data.coverage[type]=true;registrations.push([M.TYPES[type],file.name,settings.month,incoming.length,sourceRule,sourceNote]);toSave.push([type,settings.month,file.name,bytes]);
