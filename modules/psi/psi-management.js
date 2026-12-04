@@ -74,6 +74,7 @@ function rawMovements(wb,warehouseMap){
 }
 function isRawMovementWorkbook(wb){return wb.SheetNames.some(name=>rows(wb,name).some(r=>r.some(v=>M.normalized(v)==='sourcetype')&&r.some(v=>M.normalized(v)==='salesorganization')));}
 function standard(wb,type){
+ if(type==='movements'&&isRawMovementWorkbook(wb))return rawMovements(wb,warehouseCountryMap).rows;
  const name=M.TYPES[type],sheet=wb.Sheets[name]?name:wb.SheetNames[0],data=rows(wb,sheet);
  const at=data.findIndex(r=>r.some(v=>/^(sku|skuno\.?|物料)$/i.test(M.normalized(v))));
  if(at<0)throw new Error(sheet+' 缺少 SKU 表头，请使用 PSI 标准输入页');
