@@ -7,7 +7,7 @@ assert.ok(Math.abs(info.summary.totalMW-534.379213)<1e-8);
 assert.deepEqual(info.summary.excluded,{'0':8,'In-Transit':18,'PV20-香港':9});
 assert.ok(info.catalog.some(r=>r[0]==='FR'&&r[1]==='W73'));
 assert.ok(info.rows.every(r=>typeof r[4]==='number'));assert.equal(info.summary.unmatchedSkuCount,336);
-const id=['NL','W72','TCL','test','SKU1',450];
+const id=['NL','STORE-VHD-Bot','TCL','test','SKU1',450];
 const data={financial:[[M.monthEnd('2026-10'),'NL','W72','SKU1',100,'test'],[M.monthEnd('2026-12'),'NL','W72','SKU1',50,'test']],
 movements:[['IN',1,M.serial('2026-11-01'),'NL','W72','SKU1','入库',20,'已确认'],['TI',1,M.serial('2026-11-10'),'NL','W72','SKU1','调入',7,'已确认'],['TO',1,M.serial('2026-11-10'),'NL','W72','SKU1','调出',2,'已确认'],['OUT',1,M.serial('2026-11-30'),'NL','W72','SKU1','出库',30,'已确认'],['PENDING',1,M.serial('2026-11-20'),'NL','W72','SKU1','出库',999,'未确认']],
 purchase:[['PO',1,M.serial('2026-12-01'),'NL','W72','SKU1',100,30,null,'有效']],
@@ -15,6 +15,8 @@ sales:[['SO',1,M.serial('2026-12-01'),'NL','W72','SKU1',80,30,null,'有效'],['J
 forecast:[[M.serial('2026-12-01'),'NL','W72','SKU1',100,.5,1.2]],
 coverage:{movements:true,purchase:true,sales:true,forecast:true}};
 let spec=M.spec([id],{month:'2026-11'}),result=M.calculate(spec,data),values=result.byCountry.get(M.key('NL','W72','SKU1')).values;
+assert.equal(spec.countries.find(c=>c.region==='NL').rows[0][1],'STORE-VHD-Bot');
+assert.equal(M.spec([id,['NL','W72','TCL','test','SKU1',450]],{month:'2026-11'}).countries.find(c=>c.region==='NL').rows.length,1);
 assert.deepEqual(values[0].slice(0,5),[100,20,5,30,95]);
 assert.deepEqual(values[1],[95,70,0,110,55,50,5]);assert.equal(values[2][4],-145);
 const history=[{month:'2026-11',identity:id,values:values[0]}];
@@ -36,6 +38,8 @@ assert.equal(result.byCountry.get(M.key('NL','W72','SKU1')).values[1][1],'待出
 assert.deepEqual(M.IDENTITY,['Region','Stock location','Brand','Model','SKU NO.','Bins']);
 assert.deepEqual(M.METRICS,['期初库存','Supply','Transfer','orders','计算月底库存','财务月底库存','差异']);
 assert.match(M.formulas(6,0,0)[4],/G6\+H6\+I6-J6/);
+assert.doesNotMatch(M.formulas(6,0,0)[0],/'财务库存'!\$C/);
+assert.doesNotMatch(M.formulas(6,0,0)[1],/'出入库单据'!\$E/);
 assert.match(M.formulas(6,1,0)[0],/K6/);
 assert.ok(M.formulas(6,0,0).every(f=>!f.includes('#REF!')));
 assert.throws(()=>M.options({month:'2026-13'}));assert.throws(()=>M.financial([['CLASS','Destination Org','物料','MW'],['PV','Unknown','SKU',1]],'2026-10',new Map(),'x'));

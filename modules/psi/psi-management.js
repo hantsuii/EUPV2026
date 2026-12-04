@@ -217,9 +217,10 @@ async function generate(event){
   const settings={month:$('month').value,allowCarry:$('allowCarry').checked};
   let old={catalog:[],history:[],sources:{coverage:{}}};
   if(selected.previous)old=previous(read(new Uint8Array(await selected.previous.arrayBuffer())),settings.month,selected.previous.name);
-  const data={...old.sources,coverage:{...old.sources.coverage}},catalog=new Map(old.catalog.map(r=>[M.key(r[0],r[1],r[4]),r])),registrations=[],issues=[],toSave=[];
+  const data={...old.sources,coverage:{...old.sources.coverage}},catalog=new Map(),registrations=[],issues=[],toSave=[];
+  for(const r of old.catalog){const k=M.key(r[0],r[1],r[4]);if(!catalog.has(k))catalog.set(k,r);}
   const financial=await loadFinancial();paintFinancial(financial);
-  if(financial){data.financial=merge(data.financial||[],financial.rows,'financial',settings.month);financial.catalog.forEach(r=>catalog.set(M.key(r[0],r[1],r[4]),r));issues.push(...financial.issues);registrations.push(['财务库存',financial.name,financial.month,financial.rows.length,'CLASS=PV，Destination Org 排除规则','MW 使用财务原字段']);toSave.push(['financial',financial.month,financial.name,financial.bytes]);}
+  if(financial){data.financial=merge(data.financial||[],financial.rows,'financial',settings.month);financial.catalog.forEach(r=>{const k=M.key(r[0],r[1],r[4]);if(!catalog.has(k))catalog.set(k,r);});issues.push(...financial.issues);registrations.push(['财务库存',financial.name,financial.month,financial.rows.length,'CLASS=PV，Destination Org 排除规则','MW 使用财务原字段']);toSave.push(['financial',financial.month,financial.name,financial.bytes]);}
   for(const type of ['movements','purchase','sales','forecast']){
    const file=selected[type];
    if(file){
