@@ -15,7 +15,7 @@ Supply 本月为已确认入库 MW；未来为预计在该月入库的有效采�
 
 ## 原始库存移动表
 
-出入库来源可直接上传 Stock Movement Records。导入时先排除 Sales Organization 为 China、Business Planning Department 的记录，排除 Source type 为 Purchase order、Purchase return order 的记录，并排除 Warehouse Name 包含 Arrival Plan 的记录。
+出入库来源可直接上传 Stock Movement Records。当前 PSI 只计算 Category 为 PV 的组件；Category 为 HP 或 ESS 的记录暂不计算。导入时先排除 Sales Organization 为 China、Business Planning Department 的记录，排除 Source type 为 Purchase order、Purchase return order 的记录，并排除 Warehouse Name 包含 Arrival Plan 的记录。
 
 Delivery Notice 作为销售出库，DN Return Form 作为销售退货入库。国家优先由 Sales Organization 识别；UPP、Distributors 等不能直接识别的组织，按 `templates/psi/warehouse_country_map.csv` 中的 Warehouse Name 映射。选择 PSI 工作文件夹后，该 CSV 会放在工作文件夹根目录，使用者可直接维护，生成时优先读取工作文件夹版本。
 

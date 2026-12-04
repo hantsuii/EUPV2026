@@ -47,12 +47,13 @@ function rawMovements(wb,warehouseMap){
  for(const name of wb.SheetNames){const candidate=rows(wb,name),found=candidate.findIndex(r=>r.some(v=>M.normalized(v)==='sourcetype')&&r.some(v=>M.normalized(v)==='salesorganization'));if(found>=0){data=candidate;sheetName=name;at=found;break;}}
  if(at<0)throw new Error('库存移动表缺少 Source type / Sales Organization 表头');
  const h=data[at],find=(...names)=>h.findIndex(v=>names.some(n=>M.normalized(v)===M.normalized(n))),required=(...names)=>{const ix=find(...names);if(ix<0)throw new Error(sheetName+' 缺少 '+names[0]);return ix;};
- const source=required('Source type'),business=required('Business type'),sales=required('Sales Organization'),warehouse=required('Warehouse Name'),skuCol=required('SKU No'),model=required('Product Model'),qty=required('Quantity'),unit=required('Unit'),date=required('Posting Date'),document=find('Document'),sourceOrder=find('Source Order Number');
+ const source=required('Source type'),business=required('Business type'),sales=required('Sales Organization'),warehouse=required('Warehouse Name'),skuCol=required('SKU No'),model=required('Product Model'),category=required('Category'),qty=required('Quantity'),unit=required('Unit'),date=required('Posting Date'),document=find('Document'),sourceOrder=find('Source Order Number');
  const ignoredSales=new Set(['china','businessplanningdepartment']),ignoredSources=new Set(['purchaseorder','purchasereturnorder']),includedSources=new Set(['deliverynotice','dnreturnform','transferringorderno.','write-offorder','surplusorder']),supplyBusinesses=new Set(['purchasetransfer(in)','采购调拨（跨法人）入库']);
  const result=[],catalog=new Map(),stats={inputRows:0,keptRows:0,filteredSales:0,filteredSource:0,filteredArrival:0};
  for(let i=at+1;i<data.length;i++){
   const r=data[i];if(!r.some(v=>v!=null&&v!==''))continue;stats.inputRows++;
-  const salesName=M.text(r[sales]),sourceName=M.text(r[source]),businessName=M.text(r[business]),warehouseName=M.text(r[warehouse]);
+  const salesName=M.text(r[sales]),sourceName=M.text(r[source]),businessName=M.text(r[business]),warehouseName=M.text(r[warehouse]),categoryName=M.text(r[category]);
+  if(['hp','ess'].includes(M.normalized(categoryName))){stats.filteredCategory=(stats.filteredCategory||0)+1;continue;}
   if(ignoredSales.has(M.normalized(salesName))){stats.filteredSales++;continue;}
   if(ignoredSources.has(M.normalized(sourceName))||!includedSources.has(M.normalized(sourceName))){stats.filteredSource++;continue;}
   if(/arrival\s*plan/i.test(warehouseName)){stats.filteredArrival++;continue;}
