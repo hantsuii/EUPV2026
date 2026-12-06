@@ -20,7 +20,11 @@ let spec=M.spec([id],{month:'2026-11'}),result=M.calculate(spec,data),values=res
 assert.equal(spec.countries.find(c=>c.region==='NL').rows[0][1],'STORE-VHD-Bot');
 assert.equal(M.spec([id,['NL','W72','TCL','test','SKU1',450]],{month:'2026-11'}).countries.find(c=>c.region==='NL').rows.length,1);
 assert.deepEqual(values[0].slice(0,5),[100,20,5,30,95]);
-assert.deepEqual(values[1],[95,70,0,110,55,50,5]);assert.equal(values[2][4],-145);
+assert.deepEqual(values[1],[95,70,0,110,55,50,5]);assert.equal(values[2][0],50);assert.equal(values[2][4],-150);
+data.financial.push([M.monthEnd('2026-11'),'NL','W72','SKU1',90,'Nov finance']);
+result=M.calculate(spec,data);values=result.byCountry.get(M.key('NL','W72','SKU1')).values;
+assert.equal(values[1][0],90);assert.equal(values[1][4],50);
+data.financial.pop();result=M.calculate(spec,data);values=result.byCountry.get(M.key('NL','W72','SKU1')).values;
 const history=[{month:'2026-11',identity:id,values:values[0]}];
 const next={...data,financial:data.financial.filter(r=>r[0]!==M.monthEnd('2026-11')),movements:[['NEWIN',1,M.serial('2026-12-01'),'NL','W72','SKU1','入库',7,'已确认'],['NEWOUT',1,M.serial('2026-12-31'),'NL','W72','SKU1','出库',10,'已确认']],previousName:'Nov PSI'};
 spec=M.spec([id],{month:'2026-12'},history);result=M.calculate(spec,next);values=result.byCountry.get(M.key('NL','W72','SKU1')).values;
@@ -42,7 +46,7 @@ assert.deepEqual(M.METRICS,['期初库存','Supply','Transfer','orders','计算�
 assert.match(M.formulas(6,0,0)[4],/G6\+H6\+I6-J6/);
 assert.doesNotMatch(M.formulas(6,0,0)[0],/'财务库存'!\$C/);assert.match(M.formulas(6,0,0)[0],/,0\)\)\)$/);
 assert.doesNotMatch(M.formulas(6,0,0)[1],/'出入库单据'!\$E/);
-assert.match(M.formulas(6,1,0)[0],/K6/);
+assert.match(M.formulas(6,1,0)[0],/K6/);assert.match(M.formulas(6,1,0)[0],/COUNTIFS\('财务库存'/);assert.match(M.formulas(6,1,0)[0],/SUMIFS\('财务库存'/);
 assert.ok(M.formulas(6,0,0).every(f=>!f.includes('#REF!')));
 assert.throws(()=>M.options({month:'2026-13'}));assert.throws(()=>M.financial([['CLASS','Destination Org','物料','MW'],['PV','Unknown','SKU',1]],'2026-10',new Map(),'x'));
 console.log('PSI checks passed: real financial exclusions and MW controls, compact columns, monthly rollover, financial priority, missing inputs.');

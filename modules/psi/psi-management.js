@@ -162,7 +162,17 @@ async function loadFinancial(){
  else if(registry.financial[month]){bytes=await bytesAt(BASE+registry.financial[month]);name=registry.financial[month].split('/').at(-1);}
  else return null;
  const wb=read(bytes);
- const info=wb.Sheets['财务库存']?{rows:standard(wb,'financial'),catalog:[],summary:null,issues:[]} :M.financial(rows(wb,selectFinancialSheet(wb,month)),month,lookup,name);
+ let info;
+ if(wb.Sheets['财务库存'])info={rows:standard(wb,'financial'),catalog:[],summary:null,issues:[]};
+ else{
+  const requested=[...new Set([month,$('month').value])],parsed=[];
+  for(const period of requested){
+   const sheetName=wb.SheetNames.find(s=>{const n=+period.slice(5),english=['Jan','Feb','Mar','Apr','May','Jun','July','August','September','October','November','December'],aliases=[period,period.replace('-',''),english[n-1],english[n-1].slice(0,3),n+'月'];return aliases.some(a=>s.trim().toLowerCase()===a.toLowerCase());});
+   if(sheetName)parsed.push(M.financial(rows(wb,sheetName),period,lookup,name));
+  }
+  if(!parsed.some(p=>p.summary?.month===month))throw new Error('财务文件没有 '+month+' 对应月份页；可用：'+wb.SheetNames.join('、'));
+  info={rows:parsed.flatMap(p=>p.rows),catalog:[...new Map(parsed.flatMap(p=>p.catalog).map(r=>[M.key(r[0],r[1],r[4]),r])).values()],summary:parsed.find(p=>p.summary?.month===month)?.summary,issues:parsed.flatMap(p=>p.issues)};
+ }
  if(!info.catalog.length)info.catalog=info.rows.map(r=>[r[1],r[2],lookup.get(r[3])?.Brand||'',lookup.get(r[3])?.Model||'未匹配',r[3],lookup.get(r[3])?.Bin||null]);
  return {...info,bytes,name,month};
 }

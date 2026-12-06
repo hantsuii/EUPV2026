@@ -63,7 +63,7 @@ function formulas(r,index,reportIndex){
  const current=index===reportIndex;
  const order=current?'IF('+available('出入库单据',11)+','+movement('出库')+',"待出入库数据")':'IF(AND('+available('销售订单',13)+','+available('销售预测',14)+'),IF(AND(ISNUMBER('+future('销售订单')+'),ISNUMBER('+forecast+')),'+future('销售订单')+'+'+forecast+',"缺需求数量"),"待销售或预测数据")';
  const e=[
- current?'IF('+matched('EOMONTH('+date+',-1)')+'>0,'+fin('EOMONTH('+date+',-1)')+",IF(AND('参数'!$B$9,"+hasCarry+'>0),'+carry+',0))':col(base-7+4)+r,
+ current?'IF('+matched('EOMONTH('+date+',-1)')+'>0,'+fin('EOMONTH('+date+',-1)')+",IF(AND('参数'!$B$9,"+hasCarry+'>0),'+carry+',0))':'IF('+matched('EOMONTH('+date+',-1)')+'>0,'+fin('EOMONTH('+date+',-1)')+','+col(base-7+4)+r+')',
  current?'IF('+available('出入库单据',11)+','+movement('入库')+',"待出入库数据")':'IF('+available('采购单详情',12)+','+future('采购单详情')+',"待采购数据")',
  current?'IF('+available('出入库单据',11)+','+movement('调入')+'-'+movement('调出')+',"待出入库数据")':'0',
  order,
@@ -102,6 +102,7 @@ function calculate(spec,data){
    if(i<spec.reportIndex){const old=(history.get(JSON.stringify([month,k]))||['无历史记录','无历史记录','无历史记录','无历史记录','无历史记录','未提供','待对账']).slice();const actualFinance=get('financial',monthEnd(month),k);if(actualFinance!==undefined){old[5]=actualFinance;old[6]=typeof old[4]==='number'?old[4]-actualFinance:'待对账';}values.push(old);prior=old[4];continue;}
    let opening=prior,source='上月计算库存';
    if(i===spec.reportIndex){const fin=get('financial',spec.baseline,k);if(fin!==undefined){opening=fin;source='上月月底财务库存';}else if(spec.options.allowCarry&&typeof prior==='number'){opening=prior;source='暂用上月计算库存，待财务确认';carry.push([spec.baseline,identity[0],identity[1],identity[4],prior,data.previousName||'',source]);}else{opening=0;source='缺期初财务库存，按 0 计算';}baselineStatus.push({region:identity[0],warehouse:identity[1],sku:identity[4],source});}
+   else if(i>spec.reportIndex){const fin=get('financial',monthEnd(addMonth(month,-1)),k);if(fin!==undefined){opening=fin;source='上月月底财务库存';}}
    const current=i===spec.reportIndex,available=name=>coverage[name]||(name==='movements'?(data.movements||[]).some(r=>monthOf(r[2])===month):Boolean(data[name]?.length));
    const supply=current?(available('movements')?(get('movements',month,k,'入库')||0):'待出入库数据'):(available('purchase')?(get('purchase',month,k)||0):'待采购数据');
    const transfer=current?(available('movements')?(get('movements',month,k,'调入')||0)-(get('movements',month,k,'调出')||0):'待出入库数据'):0;
