@@ -2,6 +2,7 @@
   "template": "templates/psi_template.xlsx",
   "stockTemplate": "../stock_template.xlsx",
   "warehouseCountryMap": "warehouse_country_map.csv",
+  "removedList": "removed_list.csv",
   "financial": {"2026-10": "sources/financial/Financial_202610.xlsb"},
   "history": "../../PSI History/"
 }
