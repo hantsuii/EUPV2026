@@ -19,9 +19,10 @@ function serial(v){if(v instanceof Date)return Math.round((Date.UTC(v.getUTCFull
 const monthOf=v=>new Date((serial(v)-25569)*86400000).toISOString().slice(0,7);
 function addMonth(month,n){const [y,m]=month.split('-').map(Number);return new Date(Date.UTC(y,m-1+n,1)).toISOString().slice(0,7);}
 function monthEnd(month){const [y,m]=month.split('-').map(Number);return serial(new Date(Date.UTC(y,m,0)));}
+function monthRange(start,end){const result=[];for(let month=start;month<=end;month=addMonth(month,1)){result.push(month);if(result.length>1200)throw new Error('月份范围无效');}return result;}
 const key=(region,warehouse,sku)=>JSON.stringify([country(region)||text(region),text(sku).toUpperCase()]);
 function number(v,label){if(typeof v!=='number'||!Number.isFinite(v))throw new Error(label+' 必须为数值');return v;}
-function options(o){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(o.month)||+o.month.slice(0,4)<2000||+o.month.slice(0,4)>2100)throw new Error('请选择有效月份');return {...o,unit:'MW',allowCarry:o.allowCarry!==false};}
+function options(o){const valid=month=>/^\d{4}-(0[1-9]|1[0-2])$/.test(month)&&+month.slice(0,4)>=2000&&+month.slice(0,4)<=2100;if(!valid(o.month))throw new Error('请选择有效的开始月份');const endMonth=o.endMonth||addMonth(o.month,11);if(!valid(endMonth))throw new Error('请选择有效的结束月份');if(endMonth<o.month)throw new Error('结束月份不能早于开始月份');if(monthRange(o.month,endMonth).length>36)throw new Error('单次最多生成 36 个月');return {...o,endMonth,unit:'MW',allowCarry:o.allowCarry!==false};}
 function financial(rows,month,lookup,source){
  const header=rows.findIndex(r=>r.some(v=>normalized(v)==='class')&&r.some(v=>normalized(v)==='destinationorg'));
  if(header<0)throw new Error('财务月份页缺少 CLASS / Destination Org');
@@ -73,7 +74,7 @@ function formulas(r,index,reportIndex){
  return e.map(f=>'=IF($E'+r+'="","",'+f+')');
 }
 function spec(catalog,o,history=[]){
- o=options(o);const past=[...new Set(history.map(h=>h.month).filter(m=>m<o.month))].sort(),months=[...past,...Array.from({length:12},(_,i)=>addMonth(o.month,i))];
+ o=options(o);const past=[...new Set(history.map(h=>h.month).filter(m=>m<o.month))].sort(),months=[...past,...monthRange(o.month,o.endMonth)];
  const groups=new Map(['FR','NL','IT','UK','ES'].map(k=>[k,[]])),seen=new Set();
  for(const row of catalog){const region=country(row[0]);if(!region)throw new Error('目录国家无效');const k=key(region,row[1],row[4]);if(seen.has(k))continue;seen.add(k);if(!groups.has(region))groups.set(region,[]);groups.get(region).push(row);}
  const firstYear=+months[0].slice(0,4),countries=[...groups].map(([region,rows])=>({region,name:'PSI '+firstYear+'-'+(COUNTRIES[region]||region),rows:rows.length?rows:Array.from({length:10},()=>[region,'','','','','']),end:5+(rows.length||10)}));
@@ -114,5 +115,5 @@ function calculate(spec,data){
  const overview=new Map();for(const row of spec.overview.rows){if(!row[4])continue;const details=[...byCountry.values()].filter(v=>v.identity[4]===row[4]);overview.set(row[4],spec.months.map((_,i)=>METRICS.map((_,j)=>details.every(d=>typeof d.values[i][j]==='number')?details.reduce((a,d)=>a+d.values[i][j],0):'缺明细输入')));}
  return {byCountry,overview,carry,baselineStatus};
 }
-return {VERSION,START_ROW,CAPACITY,IDENTITY,METRICS,SOURCES,TYPES,COUNTRIES,text,normalized,country,key,col,serial,excelDate:serial,monthOf,addMonth,monthEnd,options,financial,spec,formulas,sourceRemainingFormula,forecastFormula,overviewFormula,calculate};
+return {VERSION,START_ROW,CAPACITY,IDENTITY,METRICS,SOURCES,TYPES,COUNTRIES,text,normalized,country,key,col,serial,excelDate:serial,monthOf,addMonth,monthEnd,monthRange,options,financial,spec,formulas,sourceRemainingFormula,forecastFormula,overviewFormula,calculate};
 });
