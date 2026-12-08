@@ -50,7 +50,7 @@ function sourceRemainingFormula(r){return '=IF(F'+r+'="","",IF(AND(ISNUMBER(G'+r
 function forecastFormula(r){return '=IF(D'+r+'="","",IF(AND(ISNUMBER(E'+r+'),OR(F'+r+'="",ISNUMBER(F'+r+')),OR(G'+r+'="",ISNUMBER(G'+r+'))),E'+r+'*IF(F'+r+'="",1,F'+r+')*IF(G'+r+'="",1,G'+r+'),"缺数量"))';}
 const range=(sheet,c)=>"'"+sheet+"'!$"+c+"$6:$"+c+"$"+(CAPACITY+5);
 function criteria(sheet,r,kind){const cs=kind==='financial'||kind==='forecast'||kind==='carry'?['B','D']:['D','F'];return range(sheet,cs[0])+',$A'+r+','+range(sheet,cs[1])+',$E'+r;}
-function formulas(r,index,reportIndex){
+function formulas(r,index,reportIndex,options={}){
  const base=7+index*7,c=Array.from({length:7},(_,i)=>col(base+i)),date=c[0]+'$4';
  const matched=when=>'COUNTIFS('+criteria('财务库存',r,'financial')+','+range('财务库存','A')+','+when+')';
  const fin=when=>'SUMIFS('+range('财务库存','E')+','+criteria('财务库存',r,'financial')+','+range('财务库存','A')+','+when+')';
@@ -61,12 +61,14 @@ function formulas(r,index,reportIndex){
  const future=name=>{const extra=range(name,'C')+',">="&'+date+','+range(name,'C')+',"<"&EDATE('+date+',1),'+range(name,'J')+',"有效"';return 'IF(COUNTIFS('+criteria(name,r,'order')+','+extra+','+range(name,'I')+',"缺数量")>0,"缺数量",SUMIFS('+range(name,'I')+','+criteria(name,r,'order')+','+extra+'))';};
  const extraFc=range('销售预测','A')+',">="&'+date+','+range('销售预测','A')+',"<"&EDATE('+date+',1)';
  const forecast='IF(COUNTIFS('+criteria('销售预测',r,'forecast')+','+extraFc+','+range('销售预测','H')+',"缺数量")>0,"缺数量",SUMIFS('+range('销售预测','H')+','+criteria('销售预测',r,'forecast')+','+extraFc+'))';
- const current=index===reportIndex;
- const order=current?'IF('+available('出入库单据',11)+','+movement('出库')+',"待出入库数据")':'IF(AND('+available('销售订单',13)+','+available('销售预测',14)+'),IF(AND(ISNUMBER('+future('销售订单')+'),ISNUMBER('+forecast+')),'+future('销售订单')+'+'+forecast+',"缺需求数量"),"待销售或预测数据")';
+ const cutoffMonth=options.cutoffDate?monthOf(options.cutoffDate):'',period=options.cutoffDate?addMonth(options.month,index):'',actual=options.cutoffDate?period<cutoffMonth:index===reportIndex,split=options.cutoffDate&&period===cutoffMonth;
+ const actualOrder='IF('+available('出入库单据',11)+','+movement('出库')+',"")',futureOrder='IF(AND('+available('销售订单',13)+','+available('销售预测',14)+'),IF(AND(ISNUMBER('+future('销售订单')+'),ISNUMBER('+forecast+')),'+future('销售订单')+'+'+forecast+',"缺需求数量"),"")';
+ const order=actual?actualOrder:split?'IF(AND('+available('出入库单据',11)+','+available('销售订单',13)+','+available('销售预测',14)+'),'+movement('出库')+'+'+future('销售订单')+'+'+forecast+',"")':futureOrder;
+ const openingActual=actual||split;
  const e=[
- current?'IF('+matched('EOMONTH('+date+',-1)')+'>0,'+fin('EOMONTH('+date+',-1)')+",IF(AND('参数'!$B$9,"+hasCarry+'>0),'+carry+',0))':'IF('+matched('EOMONTH('+date+',-1)')+'>0,'+fin('EOMONTH('+date+',-1)')+','+col(base-7+4)+r+')',
- current?'IF('+available('出入库单据',11)+','+movement('入库')+',"待出入库数据")':'IF('+available('采购单详情',12)+','+future('采购单详情')+',"待采购数据")',
- current?'IF('+available('出入库单据',11)+','+movement('调入')+'-'+movement('调出')+',"待出入库数据")':'0',
+ openingActual?'IF('+matched('EOMONTH('+date+',-1)')+'>0,'+fin('EOMONTH('+date+',-1)')+",IF(AND('参数'!$B$9,"+hasCarry+'>0),'+carry+',0))':'IF('+matched('EOMONTH('+date+',-1)')+'>0,'+fin('EOMONTH('+date+',-1)')+','+col(base-7+4)+r+')',
+ actual?'IF('+available('出入库单据',11)+','+movement('入库')+',"")':split?'IF(AND('+available('出入库单据',11)+','+available('采购单详情',12)+'),'+movement('入库')+'+'+future('采购单详情')+',"")':'IF('+available('采购单详情',12)+','+future('采购单详情')+',"")',
+ openingActual?'IF('+available('出入库单据',11)+','+movement('调入')+'-'+movement('调出')+',"")':'0',
  order,
  'IF(COUNT('+c[0]+r+':'+c[3]+r+')=4,'+c[0]+r+'+'+c[1]+r+'+'+c[2]+r+'-'+c[3]+r+',"缺计算输入")',
  'IF('+matched('EOMONTH('+date+',0)')+'>0,'+fin('EOMONTH('+date+',0)')+',"未提供")',
@@ -104,10 +106,10 @@ function calculate(spec,data){
    let opening=prior,source='上月计算库存';
    if(i===spec.reportIndex){const fin=get('financial',spec.baseline,k);if(fin!==undefined){opening=fin;source='上月月底财务库存';}else if(spec.options.allowCarry&&typeof prior==='number'){opening=prior;source='暂用上月计算库存，待财务确认';carry.push([spec.baseline,identity[0],identity[1],identity[4],prior,data.previousName||'',source]);}else{opening=0;source='缺期初财务库存，按 0 计算';}baselineStatus.push({region:identity[0],warehouse:identity[1],sku:identity[4],source});}
    else if(i>spec.reportIndex){const fin=get('financial',monthEnd(addMonth(month,-1)),k);if(fin!==undefined){opening=fin;source='上月月底财务库存';}}
-   const current=i===spec.reportIndex,available=name=>coverage[name]||(name==='movements'?(data.movements||[]).some(r=>monthOf(r[2])===month):Boolean(data[name]?.length));
-   const supply=current?(available('movements')?(get('movements',month,k,'入库')||0):'待出入库数据'):(available('purchase')?(get('purchase',month,k)||0):'待采购数据');
-   const transfer=current?(available('movements')?(get('movements',month,k,'调入')||0)-(get('movements',month,k,'调出')||0):'待出入库数据'):0;
-   const orders=current?(available('movements')?(get('movements',month,k,'出库')||0):'待出入库数据'):(available('sales')&&available('forecast')?(get('sales',month,k)||0)+(get('forecast',month,k)||0):'待销售或预测数据');
+   const cutoffMonth=spec.options.cutoffDate?monthOf(spec.options.cutoffDate):'',current=spec.options.cutoffDate?cutoffMonth>month:i===spec.reportIndex,split=spec.options.cutoffDate&&cutoffMonth===month,available=name=>coverage[name]||(name==='movements'?(data.movements||[]).some(r=>monthOf(r[2])===month):Boolean(data[name]?.length));
+   const supply=current?(available('movements')?(get('movements',month,k,'入库')||0):(spec.options.cutoffDate?'':'待出入库数据')):split?(available('movements')&&available('purchase')?(get('movements',month,k,'入库')||0)+(get('purchase',month,k)||0):(spec.options.cutoffDate?'':'待出入库数据')):(available('purchase')?(get('purchase',month,k)||0):(spec.options.cutoffDate?'':'待采购数据'));
+   const transfer=current||split?(available('movements')?(get('movements',month,k,'调入')||0)-(get('movements',month,k,'调出')||0):(spec.options.cutoffDate?'':'待出入库数据')):0;
+   const orders=current?(available('movements')?(get('movements',month,k,'出库')||0):(spec.options.cutoffDate?'':'待出入库数据')):split?(available('movements')&&available('sales')&&available('forecast')?(get('movements',month,k,'出库')||0)+(get('sales',month,k)||0)+(get('forecast',month,k)||0):(spec.options.cutoffDate?'':'待出入库数据')):(available('sales')&&available('forecast')?(get('sales',month,k)||0)+(get('forecast',month,k)||0):(spec.options.cutoffDate?'':'待销售或预测数据'));
    const closing=[opening,supply,transfer,orders].every(v=>typeof v==='number')?opening+supply+transfer-orders:'缺计算输入',finance=get('financial',monthEnd(month),k)??'未提供',diff=typeof closing==='number'&&typeof finance==='number'?closing-finance:'待对账';
    values.push([opening,supply,transfer,orders,closing,finance,diff]);prior=closing;
   }byCountry.set(k,{identity,values});

@@ -219,7 +219,7 @@ function styleOutput(sheet,d,spec,result){
   const r=i+6,row=sheet.getRow(r);row.height=22;d.rows[i].forEach((v,j)=>{row.getCell(j+1).value=v;row.getCell(j+1).style=sample[j];});
   const cache=d.overview?result.overview.get(d.rows[i][4]):result.byCountry.get(M.key(d.rows[i][0],d.rows[i][1],d.rows[i][4]))?.values;
   for(let m=0;m<spec.months.length;m++){
-   const base=7+m*7,f=d.overview?M.METRICS.map((_,j)=>M.overviewFormula(r,base+j,spec.countries)):M.formulas(r,m,spec.reportIndex);
+   const base=7+m*7,f=d.overview?M.METRICS.map((_,j)=>M.overviewFormula(r,base+j,spec.countries)):M.formulas(r,m,spec.reportIndex,spec.options);
    for(let j=0;j<7;j++){const cell=row.getCell(base+j);cell.style=sample[6+j];cell.numFmt='#,##0.000000;(#,##0.000000);"-"';cell.value=!d.overview&&m<spec.reportIndex&&j<5?(cache?.[m]?.[j]??'无历史记录'):{formula:f[j].slice(1),result:cache?.[m]?.[j]??''};}
   }
  }
@@ -239,7 +239,7 @@ async function buildWorkbook(settings,data,catalog,history=[],registrations=[],i
  const removedSheet=wb.getWorksheet('Removed List')||wb.addWorksheet('Removed List');removedSheet.spliceRows(1,removedSheet.rowCount);removedSheet.addRow(['SKU','Model','Reason','Updated']);for(const item of removed)removedSheet.addRow([item.sku,item.model,item.reason,item.updated]);removedSheet.views=[{state:'frozen',ySplit:1}];removedSheet.autoFilter={from:'A1',to:'D'+Math.max(1,removed.length+1)};removedSheet.getColumn(1).width=24;removedSheet.getColumn(2).width=40;removedSheet.getColumn(3).width=48;removedSheet.getColumn(4).width=18;
  for(const [type,name] of Object.entries(M.TYPES)){if((data[type]?.length||0)>M.CAPACITY)throw new Error(name+' 超过 '+M.CAPACITY+' 行容量');fillSource(wb.getWorksheet(name),type,data[type]||[]);}
  fillSource(wb.getWorksheet('期初承接'),'carry',result.carry);
- const p=wb.getWorksheet('参数');p.getCell('B3').value=spec.baseline;p.getCell('B7').value=M.serial(settings.endMonth+'-01');p.getCell('B9').value=settings.allowCarry!==false;p.getCell('B10').value=M.serial(spec.months[0]+'-01');
+ const p=wb.getWorksheet('参数');p.getCell('B3').value=spec.baseline;p.getCell('B7').value=M.serial(settings.endMonth+'-01');p.getCell('B9').value=settings.allowCarry!==false;p.getCell('B10').value=M.serial(spec.months[0]+'-01');p.getCell('B15').value=settings.cutoffDate||M.serial(new Date());
  for(const [type,r] of Object.entries({movements:11,purchase:12,sales:13,forecast:14}))p.getCell('B'+r).value=Boolean(data.coverage?.[type]||(type==='movements'?data.movements?.some(row=>M.monthOf(row[2])===settings.month):data[type]?.length));
  for(const d of definitions)styleOutput(wb.getWorksheet(d.name),d,spec,result);
  const register=wb.getWorksheet('来源登记');register.getColumn(5).width=46;register.getColumn(6).width=46;for(const row of registrations){const added=register.addRow(row);added.height=38;added.getCell(5).alignment={wrapText:true,vertical:'middle'};added.getCell(6).alignment={wrapText:true,vertical:'middle'};}
@@ -254,8 +254,12 @@ async function generate(event){
   const settings=generationSettings();
   let old={catalog:[],history:[],sources:{coverage:{}}};
   if(settings.mode==='continue')old=previous(read(new Uint8Array(await selected.previous.arrayBuffer())),settings.month,selected.previous.name);
-  else for(const type of ['movements','purchase','sales','forecast'])if(!selected[type]&&!$('zero-'+type).checked)throw new Error('从 0 开始生成时，请选择 '+M.TYPES[type]+' 文件或确认当前及未来无记录。');
+  const today=new Date(),cutoffDate=M.serial(today.getFullYear()+'-'+String(today.getMonth()+1).padStart(2,'0')+'-'+String(today.getDate()).padStart(2,'0'));settings.cutoffDate=cutoffDate;
   const data={...old.sources,coverage:{...old.sources.coverage}},catalog=new Map(),registrations=[],issues=[],toSave=[];
+  const cutoffDate=settings.cutoffDate;
+  data.movements=(data.movements||[]).filter(row=>M.serial(row[2])<=cutoffDate);
+  for(const type of ['purchase','sales','forecast'])data[type]=[];
+  for(const type of ['movements','purchase','sales','forecast'])data.coverage[type]=false;
   const removedFile=selected.removed,removedBytes=removedFile?new Uint8Array(await removedFile.arrayBuffer()):removedListBytes,removed=parseRemovedList(removedBytes,removedFile?.name||registry.removedList);
   for(const r of old.catalog){const k=M.key(r[0],r[1],r[4]);if(!catalog.has(k))catalog.set(k,r);}
   const financial=await loadFinancial();paintFinancial(financial);
@@ -268,11 +272,11 @@ async function generate(event){
      const parsed=rawMovements(wb,await loadWarehouseMap());incoming=parsed.rows;issues.push(...parsed.issues);parsed.catalog.forEach(r=>catalog.set(M.key(r[0],r[1],r[4]),r));
      sourceRule='原始库存移动表过滤后导入；当前及未来快照替换';sourceNote='保留 '+parsed.stats.keptRows+' 行；跳过并登记 '+parsed.issues.length+' 行无法换算的数量';
     }else incoming=standard(wb,type);
+    incoming=incoming.filter(row=>{const date=M.serial(row[type==='forecast'?0:2]);return type==='movements'?date<=cutoffDate:date>cutoffDate;});
     if(type==='movements')for(const r of incoming){const sku=r[5],mapped=lookup.get(sku);const k=M.key(r[3],r[4],sku);if(!catalog.has(k))catalog.set(k,[r[3],r[4],mapped?.Brand||'',mapped?.Model||'未匹配',sku,mapped?.Bin||null]);}
     data[type]=merge(data[type]||[],incoming,type,settings.month);data.coverage[type]=true;registrations.push([M.TYPES[type],file.name,settings.month,incoming.length,sourceRule,sourceNote]);toSave.push([type,settings.month,file.name,bytes]);
    }
-   else if($('zero-'+type).checked){data[type]=(data[type]||[]).filter(r=>M.monthOf(type==='forecast'?r[0]:r[2])<settings.month);data.coverage[type]=true;registrations.push([M.TYPES[type],'人工确认无记录',settings.month,0,'当前及未来按零计算','']);}
-   else{data[type]||=[];registrations.push([M.TYPES[type],data[type].length?'沿用上月来源':'未提供',settings.month,data[type].length,'未提供不视为零','']);}
+   else{data[type]=[];registrations.push([M.TYPES[type],'未上传，保持空白',settings.month,0,'未提供来源时不生成数据','']);}
   }
   if(settings.mode==='continue')registrations.unshift(['上月 PSI',selected.previous.name,settings.month+'~'+settings.endMonth,old.history.length,'历史月结保留，不重复累计新来源','']);
   const activeCatalog=filterEmptyCatalog(data,[...catalog.values()],old.history);
