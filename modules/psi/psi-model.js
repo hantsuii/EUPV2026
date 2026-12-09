@@ -78,10 +78,12 @@ function formulas(r,index,reportIndex,options={}){
 function spec(catalog,o,history=[]){
  o=options(o);const past=[...new Set(history.map(h=>h.month).filter(m=>m<o.month))].sort(),months=[...past,...monthRange(o.month,o.endMonth)];
  const groups=new Map(['FR','NL','IT','UK','ES'].map(k=>[k,[]])),seen=new Set();
+ const compareText=(a,b)=>text(a).localeCompare(text(b),'en',{numeric:true,sensitivity:'base'}),compareCatalog=(a,b)=>compareText(b[2],a[2])||compareText(a[5],b[5])||compareText(a[3],b[3])||compareText(a[4],b[4]);
  for(const row of catalog){const region=country(row[0]);if(!region)throw new Error('目录国家无效');const k=key(region,row[1],row[4]);if(seen.has(k))continue;seen.add(k);if(!groups.has(region))groups.set(region,[]);groups.get(region).push(row);}
+ for(const rows of groups.values())rows.sort(compareCatalog);
  const firstYear=+months[0].slice(0,4),countries=[...groups].map(([region,rows])=>({region,name:'PSI '+firstYear+'-'+(COUNTRIES[region]||region),rows:rows.length?rows:Array.from({length:10},()=>[region,'','','','','']),end:5+(rows.length||10)}));
- const unique=new Map();for(const row of catalog)unique.set(row[4],['ALL','ALL',row[2],row[3],row[4],row[5]]);
- return {options:o,months,reportIndex:past.length,countries,overview:{name:'PSI '+firstYear+'-overview',overview:true,rows:unique.size?[...unique.values()]:Array.from({length:10},()=>['ALL','ALL','','','',''])},history,baseline:monthEnd(addMonth(o.month,-1)),year:firstYear};
+ const unique=new Map();for(const row of catalog)unique.set(row[4],['ALL','ALL',row[2],row[3],row[4],row[5]]);const overviewRows=[...unique.values()].sort(compareCatalog);
+ return {options:o,months,reportIndex:past.length,countries,overview:{name:'PSI '+firstYear+'-overview',overview:true,rows:overviewRows.length?overviewRows:Array.from({length:10},()=>['ALL','ALL','','','',''])},history,baseline:monthEnd(addMonth(o.month,-1)),year:firstYear};
 }
 function overviewFormula(r,column,countries){
  const c=col(column),refs=countries.map(s=>({sku:"'"+s.name+"'!$E$6:$E$"+s.end,v:"'"+s.name+"'!$"+c+'$6:$'+c+'$'+s.end}));
