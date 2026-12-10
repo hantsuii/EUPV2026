@@ -78,7 +78,7 @@ function formulas(r,index,reportIndex,options={}){
 function spec(catalog,o,history=[]){
  o=options(o);const past=[...new Set(history.map(h=>h.month).filter(m=>m<o.month))].sort(),months=[...past,...monthRange(o.month,o.endMonth)];
  const groups=new Map(['FR','NL','IT','UK','ES'].map(k=>[k,[]])),seen=new Set();
- const compareText=(a,b)=>text(a).localeCompare(text(b),'en',{numeric:true,sensitivity:'base'}),compareCatalog=(a,b)=>compareText(b[2],a[2])||compareText(a[5],b[5])||compareText(a[3],b[3])||compareText(a[4],b[4]);
+ const compareText=(a,b)=>text(a).localeCompare(text(b),'en',{numeric:true,sensitivity:'base'}),compareCatalog=(a,b)=>compareText(b[2],a[2])||compareText(a[3],b[3])||compareText(a[5],b[5])||compareText(a[4],b[4]);
  for(const row of catalog){const region=country(row[0]);if(!region)throw new Error('目录国家无效');const k=key(region,row[1],row[4]);if(seen.has(k))continue;seen.add(k);if(!groups.has(region))groups.set(region,[]);groups.get(region).push(row);}
  for(const rows of groups.values())rows.sort(compareCatalog);
  const firstYear=+months[0].slice(0,4),countries=[...groups].map(([region,rows])=>({region,name:'PSI '+firstYear+'-'+(COUNTRIES[region]||region),rows:rows.length?rows:Array.from({length:10},()=>[region,'','','','','']),end:5+(rows.length||10)}));

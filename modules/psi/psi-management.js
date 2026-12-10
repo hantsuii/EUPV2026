@@ -79,11 +79,11 @@ function rawMovements(wb,warehouseMap){
 }
 function isRawMovementWorkbook(wb){return wb.SheetNames.some(name=>rows(wb,name).some(r=>r.some(v=>M.normalized(v)==='sourcetype')&&r.some(v=>M.normalized(v)==='salesorganization')));}
 function rawPurchaseOrders(wb){
- const headName=wb.SheetNames.find(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='estimatedtimeofarrival')&&h.some(v=>M.normalized(v)==='companycode/name');});
+ const headName=wb.SheetNames.find(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='estimatedtimeofarrival')&&h.some(v=>M.normalized(v)==='purchasetype');});
  const lineName=wb.SheetNames.find(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='productcode')&&h.some(v=>M.normalized(v)==='storagespace');});
  if(!headName||!lineName)return null;
  const head=rows(wb,headName),lines=rows(wb,lineName),hh=head[0],lh=lines[0],hi=(h,...a)=>h.findIndex(v=>a.some(x=>M.normalized(v)===M.normalized(x)));
- const hp={id:hi(hh,'Purchase order Number'),date:hi(hh,'Estimated time of arrival'),company:hi(hh,'Company Code/Name'),category:hi(hh,'Category'),approval:hi(hh,'Approval Status'),state:hi(hh,'Status')};
+ const hp={id:hi(hh,'Purchase order Number'),type:hi(hh,'Purchase Type'),category:hi(hh,'Category'),state:hi(hh,'Status'),approval:hi(hh,'Note'),date:hi(hh,'Estimated time of arrival')};
  const lp={id:hi(lh,'Purchase order Number'),line:hi(lh,'NO.'),sku:hi(lh,'Product Code'),qty:hi(lh,'Qty'),unit:hi(lh,'Unit'),warehouse:hi(lh,'Storage Space')};
  const required=(map,label)=>{for(const [key,index] of Object.entries(map))if(index<0)throw new Error(label+' 缺少 '+key+' 字段');};
  required(hp,headName);required(lp,lineName);
@@ -91,9 +91,9 @@ function rawPurchaseOrders(wb){
  const result=[];
  for(let i=1;i<lines.length;i++){
   const r=lines[i],id=M.text(r[lp.id]);if(!id)continue;const h=byId.get(id);if(!h)continue;
-  if(M.normalized(h[hp.category])!=='pv'||M.normalized(h[hp.approval])!=='approved'||/cancel|reject|complete|closed/i.test(M.text(h[hp.state])))continue;
+  if(M.normalized(h[hp.type])!=='internal'||M.normalized(h[hp.category])!=='pv'||M.normalized(h[hp.state])!=='intransit'||M.normalized(h[hp.approval])!=='approved')continue;
   const sku=M.text(r[lp.sku]).toUpperCase(),warehouse=M.text(r[lp.warehouse]);if(!sku||!warehouse)continue;
-  const region=M.country(h[hp.company]);if(!region)throw new Error(headName+' 中 PO '+id+' 的 Company Code/Name 无法识别国家：'+M.text(h[hp.company]));
+  const region=({pvlfr024:'FR',pvlfr025:'IT',pvlfr026:'ES',pvlfr027:'UK',pvlfr028:'NL'})[M.normalized(warehouse)];if(!region)throw new Error(lineName+' 第 '+(i+1)+' 行 Storage Space 无法识别国家：'+warehouse);
   const qty=r[lp.qty];if(typeof qty!=='number'||!Number.isFinite(qty))throw new Error(lineName+' 第 '+(i+1)+' 行 Qty 缺少数值');
   const unit=M.normalized(r[lp.unit])==='pc'||M.normalized(r[lp.unit])==='ea'?'件':M.text(r[lp.unit]).toUpperCase();
   const mw=amount(qty,unit,sku,lineName+' 第 '+(i+1)+' 行 Qty');
@@ -101,7 +101,7 @@ function rawPurchaseOrders(wb){
  }
  return result;
 }
-function isRawPurchaseOrderWorkbook(wb){return wb.SheetNames.some(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='estimatedtimeofarrival')&&h.some(v=>M.normalized(v)==='companycode/name');})&&wb.SheetNames.some(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='productcode')&&h.some(v=>M.normalized(v)==='storagespace');});}
+function isRawPurchaseOrderWorkbook(wb){return wb.SheetNames.some(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='estimatedtimeofarrival')&&h.some(v=>M.normalized(v)==='purchasetype');})&&wb.SheetNames.some(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='productcode')&&h.some(v=>M.normalized(v)==='storagespace');});}
 function parseRemovedRows(data){
  const at=data.findIndex(r=>r.some(v=>['sku','sku no.','skuno','物料'].includes(M.normalized(v))));
  if(at<0)throw new Error('Removed List 缺少 SKU 表头');
@@ -263,6 +263,8 @@ async function buildWorkbook(settings,data,catalog,history=[],registrations=[],i
  const definitions=[spec.overview,...spec.countries];for(let i=0;i<definitions.length;i++){if(!wb.worksheets[i]||i>=6)wb.addWorksheet(definitions[i].name);else wb.worksheets[i].name=definitions[i].name;}
  const removedSheet=wb.getWorksheet('Removed List')||wb.addWorksheet('Removed List');removedSheet.spliceRows(1,removedSheet.rowCount);removedSheet.addRow(['SKU','Model','Reason','Updated']);for(const item of removed)removedSheet.addRow([item.sku,item.model,item.reason,item.updated]);removedSheet.views=[{state:'frozen',ySplit:1}];removedSheet.autoFilter={from:'A1',to:'D'+Math.max(1,removed.length+1)};removedSheet.getColumn(1).width=24;removedSheet.getColumn(2).width=40;removedSheet.getColumn(3).width=48;removedSheet.getColumn(4).width=18;
  for(const [type,name] of Object.entries(M.TYPES)){if((data[type]?.length||0)>M.CAPACITY)throw new Error(name+' 超过 '+M.CAPACITY+' 行容量');fillSource(wb.getWorksheet(name),type,data[type]||[]);}
+ // Keep the source sheet for formulas and continuation, but hide its duplicate detail tab in the report.
+ wb.getWorksheet('财务库存').state='veryHidden';
  fillSource(wb.getWorksheet('期初承接'),'carry',result.carry);
  const p=wb.getWorksheet('参数');p.getCell('B3').value=spec.baseline;p.getCell('B7').value=M.serial(settings.endMonth+'-01');p.getCell('B9').value=settings.allowCarry!==false;p.getCell('B10').value=M.serial(spec.months[0]+'-01');p.getCell('B15').value=settings.cutoffDate||M.serial(new Date());
  for(const [type,r] of Object.entries({movements:11,purchase:12,sales:13,forecast:14}))p.getCell('B'+r).value=Boolean(data.coverage?.[type]||(type==='movements'?data.movements?.some(row=>M.monthOf(row[2])===settings.month):data[type]?.length));
