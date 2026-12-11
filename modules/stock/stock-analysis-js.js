@@ -135,6 +135,20 @@ function formatNumericCell(cell) {
   cell.numFmt = Number.isInteger(numericValue) ? "#,##0" : "#,##0.###";
 }
 
+function removeInvalidXmlCharacters(value) {
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "");
+}
+
+function sanitizeWorkbookXmlStrings(workbook) {
+  for (const worksheet of workbook.worksheets || []) {
+    worksheet.eachRow((row) => {
+      row.eachCell((cell) => {
+        if (typeof cell.value === "string") cell.value = removeInvalidXmlCharacters(cell.value);
+      });
+    });
+  }
+}
+
 function buildHeaderIndex(headers) {
   const out = {};
   headers.forEach((header, index) => {
@@ -1761,6 +1775,7 @@ export async function buildStockOutputJs({
     if (mappingSheet) templateWorkbook.removeWorksheet(mappingSheet.id);
   }
   orderAndHideOutputWorksheets(templateWorkbook);
+  sanitizeWorkbookXmlStrings(templateWorkbook);
   const outputBytes = await templateWorkbook.xlsx.writeBuffer();
   for (const [country, countryRecords] of countryExportRecords) {
     writeStockWorksheet(templateWorkbook, `${country}_PV`, countryRecords, dateKeys, dateSourceTags, {
@@ -1774,6 +1789,7 @@ export async function buildStockOutputJs({
     includeTechnicalFields: false, includeSource: false, weeklyTransit: true,
   });
   orderAndHideOutputWorksheets(templateWorkbook);
+  sanitizeWorkbookXmlStrings(templateWorkbook);
   const weekMonthOutputBytes = await templateWorkbook.xlsx.writeBuffer();
 
   return {

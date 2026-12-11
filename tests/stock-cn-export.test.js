@@ -41,6 +41,7 @@ vm.runInContext(source + `
   legacyRow[legacyIdx["sptn-pvhk new ark po#"]] = "POPV123";
   assert.equal(extractCnStockRows({ getWorksheet: () => legacyWs }).PV.length, 0);
 
+  assert.equal(removeInvalidXmlCharacters("Model\u0000\u000B\u001F–é"), "Model–é");
   const skuHeaders = ["SKU No", "Product Model", "Category", "Brand", "Billable Watts(W)", "Family", "Size", "Connector", "Cable Length"];
   const skuRows = [skuHeaders, ["GF0700000496", "SPR-E19-240", "PV", "SunPower", 240, "MAX", "RES", "MC4", "1200mm"]];
   const skuSheet = { name: "SKU", columnCount: skuHeaders.length, rowCount: skuRows.length,
