@@ -442,10 +442,13 @@ export function buildSkuLookup(workbook) {
   if (skuWorksheet) {
     const { rows, index } = readSheetRows(skuWorksheet);
     const required = [
-      "sku no", "product model", "category", "brand", "level2", "level3",
-      "billable watts(w)", "connector", "total pcs per 40hq container",
+      "sku no", "product model", "category", "brand", "billable watts(w)", "connector",
     ];
     const missing = required.filter((key) => index[key] == null);
+    const familyIndex = index.level2 ?? index.family;
+    const sizeIndex = index.level3 ?? index.size;
+    if (familyIndex == null) missing.push("family (or level2)");
+    if (sizeIndex == null) missing.push("size (or level3)");
     if (missing.length) throw localizedError("missingColumns", { sheet: "SKU", columns: missing.join(", ") });
     for (const row of rows) {
       const key = normalizeSkuKey(row[index["sku no"]]);
@@ -453,13 +456,13 @@ export function buildSkuLookup(workbook) {
       lookup.set(key, {
         Category: normalizeText(row[index.category]),
         Brand: canonicalBrand(row[index.brand]),
-        Family: normalizeText(row[index.level2]),
-        Size: normalizeText(row[index.level3]),
+        Family: normalizeText(row[familyIndex]),
+        Size: normalizeText(row[sizeIndex]),
         Model: normalizeText(row[index["product model"]]),
         Connector: normalizeText(row[index.connector]),
         CableLength: index["cable length"] == null ? "" : normalizeText(row[index["cable length"]]),
         Bin: safeFloat(row[index["billable watts(w)"]]),
-        MOQ: safeFloat(row[index["total pcs per 40hq container"]]),
+        MOQ: index["total pcs per 40hq container"] == null ? 0 : safeFloat(row[index["total pcs per 40hq container"]]),
         MappingSource: "SKU",
       });
     }

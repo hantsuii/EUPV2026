@@ -41,6 +41,16 @@ vm.runInContext(source + `
   legacyRow[legacyIdx["sptn-pvhk new ark po#"]] = "POPV123";
   assert.equal(extractCnStockRows({ getWorksheet: () => legacyWs }).PV.length, 0);
 
+  const skuHeaders = ["SKU No", "Product Model", "Category", "Brand", "Billable Watts(W)", "Family", "Size", "Connector", "Cable Length"];
+  const skuRows = [skuHeaders, ["GF0700000496", "SPR-E19-240", "PV", "SunPower", 240, "MAX", "RES", "MC4", "1200mm"]];
+  const skuSheet = { name: "SKU", columnCount: skuHeaders.length, rowCount: skuRows.length,
+    getCell: (r, c) => ({ value: skuRows[r - 1][c - 1] }) };
+  const skuResult = buildSkuLookup({ worksheets: [skuSheet], getWorksheet: () => skuSheet });
+  assert.deepEqual(JSON.parse(JSON.stringify(skuResult.lookup.get("GF0700000496"))), {
+    Category: "PV", Brand: "SunPower", Family: "MAX", Size: "RES", Model: "SPR-E19-240",
+    Connector: "MC4", CableLength: "1200mm", Bin: 240, MOQ: 0, MappingSource: "SKU",
+  });
+
   function fakeWorkbook() {
     const sheets = [];
     return { worksheets:sheets, getWorksheet:(name)=>sheets.find(s=>s.name===name),
