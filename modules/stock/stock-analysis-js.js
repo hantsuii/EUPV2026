@@ -1708,7 +1708,7 @@ export async function buildStockOutputJs({
   }
 
   for (const obsoleteName of [
-    "stock", "PV Stock", UNMATCHED_SHEET_NAME, ...STOCK_SHEET_NAMES,
+    "backup", "stock", "PV Stock", UNMATCHED_SHEET_NAME, ...STOCK_SHEET_NAMES,
     ...PV_STOCK_COUNTRIES.map((country) => `PV Stock ${country}`), MW_SHEET_NAME, "MW Summary",
     SUNPOWER_MW_SHEET_NAME, TCL_MW_SHEET_NAME, CONSO_SHEET_NAME, ALLOCATION_DEDUCTION_SHEET_NAME,
     ...DOMESTIC_DETAIL_SHEET_NAMES, ...LEGACY_DOMESTIC_DETAIL_SHEET_NAMES,

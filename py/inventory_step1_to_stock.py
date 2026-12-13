@@ -1373,7 +1373,7 @@ def write_output_sheet_v2(
 
     wb = load_workbook(stock_wb_path)
     old_names = {
-        "stock", "PV Stock", UNMATCHED_SHEET_NAME, "_stock_build",
+        "backup", "stock", "PV Stock", UNMATCHED_SHEET_NAME, "_stock_build",
         *OUTPUT_SHEET_NAMES, MW_SHEET_NAME, "MW Summary", SUNPOWER_MW_SHEET_NAME, TCL_MW_SHEET_NAME,
         ALLOCATION_DEDUCTION_SHEET_NAME, *[f"PV Stock {country}" for country in PV_STOCK_COUNTRIES],
         ALLOC_SHEET_NAME, TRANSIT_SOURCE_SHEET_NAME, "Domestic Stock", CONSO_SHEET_NAME,
