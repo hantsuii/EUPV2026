@@ -19,7 +19,7 @@ Supply 本月为已确认入库 MW；未来为预计在该月入库的有效采�
 
 Delivery Notice 作为销售出库，DN Return Form 作为销售退货入库。国家优先由 Sales Organization 识别；UPP、Distributors 等不能直接识别的组织，按 `templates/psi/warehouse_country_map.csv` 中的 Warehouse Name 映射。选择 PSI 工作文件夹后，该 CSV 会放在工作文件夹根目录，使用者可直接维护，生成时优先读取工作文件夹版本。
 
-Source type 为 Transferring Order No.、Write-Off Order、Surplus Order 时，Business type 为 Purchase Transfer (Out) 的记录排除；Purchase Transfer (In) 和采购调拨（跨法人）入库归入 Supply；其余按 Quantity 正负归入 Transfer，正数为调入、负数为调出。Quantity 为 PC/EA 时通过 Stock template 的 Bin 换算为 MW，Posting Date 作为确认日期。若 SKU 缺少 Bin 或数量单位无法换算为 MW，则跳过该行，不中断整批导入，并将 SKU、仓库、原始数量、单位和原因写入生成文件的 `校验` 页。
+Source type 为 Transferring Order No.、Write-Off Order、Surplus Order 时，Business type 为 Purchase Transfer (Out) 的记录排除；Purchase Transfer (In) 和采购调拨（跨法人）入库归入 Supply；其余按 Quantity 正负归入 Transfer，正数为调入、负数为调出。Quantity 为 PC/EA 时通过 Stock template 的 Bin 换算为 MW，Posting Date 作为确认日期。若 SKU 缺少 Bin 或数量单位无法换算为 MW，则跳过该行，不中断整批导入，并将来源、原始行、单据号、SKU、仓库、原始数量、单位和原因写入生成文件的 `待处理` 页。财务 SKU 映射问题及待财务确认的期初承接也汇总在该页。
 
 ## 财务库存
 
@@ -35,7 +35,7 @@ SKU 取物料，数量使用财务原 MW；按国家、仓库、SKU 汇总所有
 1. 在 Excel 完成并保存 11 月 PSI；确保重算结果已保存。
 2. 12 月在网页选择该文件，报告月份选择 12 月，上传新来源。
 3. 11 月供给、调拨、订单与计算库存保留。12 月实际单据替换旧预测，未来月份继续滚动，历史不删除。
-4. 12 月期初优先取 11 月月底财务库存。没有时可取 11 月计算库存，并在期初承接与校验页标记待财务确认。
+4. 12 月期初优先取 11 月月底财务库存。没有时可取 11 月计算库存，并在期初承接与待处理页标记待财务确认。
 5. 财务到齐后重新生成：补 11 月财务库存及差异，更新 12 月期初；不改 11 月原计算结果。
 
 新上传的业务来源视为当前及未来的完整快照，替换该区间；过去来源保留。未上传采购、销售、预测时沿用旧快照。实际出入库不能仅凭过去月份来源推定本月为零；需要本月记录或明确勾选无记录。财务来源替换所读取月份。

@@ -70,7 +70,7 @@ function rawMovements(wb,warehouseMap){
   const unitName=M.text(r[unit]).toUpperCase();
   let quantity;
   try{quantity=amount(Math.abs(rawQty),unitName==='PC'||unitName==='EA'?'件':unitName,sku,sheetName+' 第 '+(i+1)+' 行 Quantity');}
-  catch(error){issues.push({row:i+1,sku,region,warehouse:warehouseName,quantity:rawQty,unit:unitName,reason:error.message});continue;}
+  catch(error){issues.push({source:sheetName,row:i+1,sku,region,warehouse:warehouseName,quantity:rawQty,unit:unitName,reason:error.message});continue;}
   const id=M.text(document>=0?r[document]:null)||M.text(sourceOrder>=0?r[sourceOrder]:null)||'MOVEMENT';
   result.push([id,i+1,M.serial(r[date]),region,warehouseName,sku,kind,quantity,'已确认']);
   const mapped=lookup.get(sku);catalog.set(M.key(region,warehouseName,sku),[region,warehouseName,mapped?.Brand||'',mapped?.Model||M.text(r[model])||'未匹配',sku,mapped?.Bin||null]);stats.keptRows++;
@@ -78,7 +78,7 @@ function rawMovements(wb,warehouseMap){
  return {rows:result,catalog:[...catalog.values()],issues,stats};
 }
 function isRawMovementWorkbook(wb){return wb.SheetNames.some(name=>rows(wb,name).some(r=>r.some(v=>M.normalized(v)==='sourcetype')&&r.some(v=>M.normalized(v)==='salesorganization')));}
-function rawPurchaseOrders(wb){
+function rawPurchaseOrders(wb,pending=[]){
  const headName=wb.SheetNames.find(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='estimatedtimeofarrival')&&h.some(v=>M.normalized(v)==='purchasetype');});
  const lineName=wb.SheetNames.find(name=>{const h=rows(wb,name)[0]||[];return h.some(v=>M.normalized(v)==='purchaseordernumber')&&h.some(v=>M.normalized(v)==='productcode')&&h.some(v=>M.normalized(v)==='storagespace');});
  if(!headName||!lineName)return null;
@@ -96,7 +96,9 @@ function rawPurchaseOrders(wb){
   const region=({pvlfr024:'FR',pvlfr025:'IT',pvlfr026:'ES',pvlfr027:'UK',pvlfr028:'NL'})[M.normalized(warehouse)];if(!region)throw new Error(lineName+' 第 '+(i+1)+' 行 Storage Space 无法识别国家：'+warehouse);
   const qty=r[lp.qty];if(typeof qty!=='number'||!Number.isFinite(qty))throw new Error(lineName+' 第 '+(i+1)+' 行 Qty 缺少数值');
   const unit=M.normalized(r[lp.unit])==='pc'||M.normalized(r[lp.unit])==='ea'?'件':M.text(r[lp.unit]).toUpperCase();
-  const mw=amount(qty,unit,sku,lineName+' 第 '+(i+1)+' 行 Qty');
+  let mw;
+  try{mw=amount(qty,unit,sku,lineName+' 第 '+(i+1)+' 行 Qty');}
+  catch(error){pending.push({source:lineName,row:i+1,document:id,line:M.text(r[lp.line]),sku,region,warehouse,quantity:qty,unit,reason:error.message,status:'待处理'});continue;}
   result.push([id,M.serial(r[lp.line]),M.serial(h[hp.date]),region,warehouse,sku,mw,0,null,'有效']);
  }
  return result;
@@ -270,10 +272,15 @@ async function buildWorkbook(settings,data,catalog,history=[],registrations=[],i
  for(const [type,r] of Object.entries({movements:11,purchase:12,sales:13,forecast:14}))p.getCell('B'+r).value=Boolean(data.coverage?.[type]||(type==='movements'?data.movements?.some(row=>M.monthOf(row[2])===settings.month):data[type]?.length));
  for(const d of definitions)styleOutput(wb.getWorksheet(d.name),d,spec,result);
  const register=wb.getWorksheet('来源登记');register.getColumn(5).width=46;register.getColumn(6).width=46;for(const row of registrations){const added=register.addRow(row);added.height=38;added.getCell(5).alignment={wrapText:true,vertical:'middle'};added.getCell(6).alignment={wrapText:true,vertical:'middle'};}
- const audit=wb.getWorksheet('校验');for(const entry of issues)audit.addRow([entry.sku,entry.region||M.country(entry.destination),entry.warehouse||entry.destination||'',entry.mw??entry.quantity,entry.reason,entry.unit?'原始数量 '+entry.quantity+' '+entry.unit+'，未导入':'保留财务数量，未删除 SKU']);
- for(const entry of result.baselineStatus.filter(r=>r.source.includes('待财务')))audit.addRow([entry.sku,entry.region,entry.warehouse,'','待财务确认',entry.source]);
+ const pending=wb.getWorksheet('待处理')||wb.getWorksheet('校验')||wb.addWorksheet('待处理');pending.name='待处理';pending.spliceRows(1,pending.rowCount);pending.addRow(['来源','原始行','PO / 单据号','SKU','Region','仓库 / 目的地','原始数量','单位','问题','状态']);
+ for(const entry of issues)pending.addRow([entry.source||(entry.mw!=null||entry.destination?'财务库存':'出入库单据'),entry.row??'',entry.document?entry.document+(entry.line?'/'+entry.line:''):'',entry.sku||'',entry.region||M.country(entry.destination),entry.warehouse||entry.destination||'',entry.quantity??entry.mw??'',entry.unit||'MW',entry.reason||'',entry.status||'待处理']);
+ for(const entry of result.baselineStatus.filter(r=>r.source.includes('待财务')))pending.addRow(['期初承接','','',entry.sku,entry.region,entry.warehouse,'','MW','期初库存待财务确认',entry.source]);
+ pending.views=[{state:'frozen',ySplit:1}];pending.autoFilter={from:'A1',to:'J'+Math.max(1,pending.rowCount)};
+ [22,12,24,22,12,24,16,12,56,36].forEach((width,i)=>pending.getColumn(i+1).width=width);
+ pending.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};pending.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF183449'}};pending.getRow(1).alignment={vertical:'middle',wrapText:true};
+ for(let i=2;i<=pending.rowCount;i++)pending.getRow(i).alignment={vertical:'top',wrapText:true};
  wb.calcProperties={fullCalcOnLoad:true,forceFullCalc:true,calcMode:'auto'};
- return {bytes:await wb.xlsx.writeBuffer(),workbook:wb,spec,result,templateBytes};
+ return {bytes:await wb.xlsx.writeBuffer(),workbook:wb,spec,result,templateBytes,pendingCount:Math.max(0,pending.rowCount-1)};
 }
 async function generate(event){
  event.preventDefault();$('generateBtn').disabled=true;status('正在读取来源并生成 PSI…',false,'Reading sources and generating PSI…');
@@ -297,6 +304,9 @@ async function generate(event){
     if(type==='movements'&&isRawMovementWorkbook(wb)){
      const parsed=rawMovements(wb,await loadWarehouseMap());incoming=parsed.rows;issues.push(...parsed.issues);parsed.catalog.forEach(r=>catalog.set(M.key(r[0],r[1],r[4]),r));
      sourceRule='原始库存移动表过滤后导入；当前及未来快照替换';sourceNote='保留 '+parsed.stats.keptRows+' 行；跳过并登记 '+parsed.issues.length+' 行无法换算的数量';
+    }else if(type==='purchase'&&isRawPurchaseOrderWorkbook(wb)){
+     const pendingBefore=issues.length;incoming=rawPurchaseOrders(wb,issues);const skipped=issues.length-pendingBefore;
+     if(skipped)sourceNote='导入 '+incoming.length+' 行；跳过 '+skipped+' 行并汇总至待处理工作表';
     }else incoming=standard(wb,type);
     incoming=incoming.filter(row=>{const date=M.serial(row[type==='forecast'?0:2]);return type==='movements'?date<=cutoffDate:date>cutoffDate;});
     if(type==='movements')for(const r of incoming){const sku=r[5],mapped=lookup.get(sku);const k=M.key(r[3],r[4],sku);if(!catalog.has(k))catalog.set(k,[r[3],r[4],mapped?.Brand||'',mapped?.Model||'未匹配',sku,mapped?.Bin||null]);}
@@ -320,7 +330,7 @@ async function generate(event){
    saved=await writeFile(folderHandle,['history',name],result.bytes,true);
   }
   const provisional=result.result.baselineStatus.filter(r=>r.source.includes('待财务')).length;
-  status('已生成 '+settings.month+' 至 '+settings.endMonth+' PSI，'+catalog.size+' 条仓库/SKU 目录，保留 '+result.spec.reportIndex+' 个既有历史月份。'+(provisional?' '+provisional+' 条期初暂用计算库存，待财务确认。':'')+(saved?' 已存入 history/'+saved:' 未选择工作文件夹，仅下载文件。'),false,'Generated PSI from '+settings.month+' through '+settings.endMonth+': '+catalog.size+' warehouse/SKU rows and '+result.spec.reportIndex+' existing historical months retained.'+(provisional?' '+provisional+' provisional opening balances await financial confirmation.':'')+(saved?' Saved to history/'+saved:' Downloaded only; no working folder selected.'));
+  status('已生成 '+settings.month+' 至 '+settings.endMonth+' PSI，'+catalog.size+' 条仓库/SKU 目录，保留 '+result.spec.reportIndex+' 个既有历史月份。'+(result.pendingCount?' 待处理 '+result.pendingCount+' 条，详见“待处理”工作表。':'')+(provisional?' '+provisional+' 条期初暂用计算库存，待财务确认。':'')+(saved?' 已存入 history/'+saved:' 未选择工作文件夹，仅下载文件。'),false,'Generated PSI from '+settings.month+' through '+settings.endMonth+': '+catalog.size+' warehouse/SKU rows and '+result.spec.reportIndex+' existing historical months retained.'+(result.pendingCount?' '+result.pendingCount+' pending records are listed on the Pending sheet.':'')+(provisional?' '+provisional+' provisional opening balances await financial confirmation.':'')+(saved?' Saved to history/'+saved:' Downloaded only; no working folder selected.'));
  }catch(error){console.error(error);status(error.message,true);}finally{$('generateBtn').disabled=false;}
 }
 async function refreshFinancial(){if(!lookup||!registry)return;try{paintFinancial(await loadFinancial());}catch(e){paintFinancial(null);$('financialSummary').textContent=e.message;}}

@@ -11,7 +11,7 @@ const root=path.resolve(import.meta.dirname,'..'),wb=Workbook.create();
 const spec=M.spec([],{month:'2026-11',allowCarry:true});
 const definitions=[spec.overview,...spec.countries];
 for(const d of definitions)wb.worksheets.add(d.name);
-for(const name of ['参数',...Object.keys(M.SOURCES),'来源登记','校验'])wb.worksheets.add(name);
+for(const name of ['参数',...Object.keys(M.SOURCES),'来源登记','待处理'])wb.worksheets.add(name);
 const fmt='#,##0.000000;(#,##0.000000);"-"';
 function head(s,r){s.getRange(r).format={fill:'#183449',font:{name:'Arial',size:10,bold:true,color:'#FFFFFF'},rowHeight:30,wrapText:true,verticalAlignment:'center',horizontalAlignment:'center'};}
 const p=wb.worksheets.getItem('参数');p.showGridLines=false;
@@ -43,7 +43,8 @@ for(const [name,headers] of Object.entries(M.SOURCES)){
  if(name==='出入库单据'){s.getRange(`G6:G${M.CAPACITY+5}`).dataValidation={rule:{type:'list',values:['入库','出库','调入','调出']}};s.getRange(`I6:I${M.CAPACITY+5}`).dataValidation={rule:{type:'list',values:['已确认','未确认','取消']}};}
  s.freezePanes.freezeRows(5);
 }
-for(const name of ['来源登记','校验']){const s=wb.worksheets.getItem(name);s.getRange('A2').values=[[name]];s.getRange('A5:F5').values=[name==='来源登记'?['类型','文件名','读取月份','记录数','处理口径','说明']:['SKU','Region','仓库','MW','状态','说明']];head(s,'A5:F5');s.getRange('A1:F20').format.columnWidth=26;s.showGridLines=false;}
+{const name='来源登记',s=wb.worksheets.getItem(name);s.getRange('A2').values=[[name]];s.getRange('A5:F5').values=[['类型','文件名','读取月份','记录数','处理口径','说明']];head(s,'A5:F5');s.getRange('A1:F20').format.columnWidth=26;s.showGridLines=false;}
+{const name='待处理',s=wb.worksheets.getItem(name);s.getRange('A2').values=[[name]];s.getRange('A5:J5').values=[['来源','原始行','PO / 单据号','SKU','Region','仓库 / 目的地','原始数量','单位','问题','状态']];head(s,'A5:J5');s.getRange('A1:J20').format.columnWidth=22;s.getRange('I1:I20').format.columnWidth=56;s.showGridLines=false;}
 wb.recalculate();console.log((await wb.inspect({kind:'match',searchTerm:'#REF!|#VALUE!|#DIV/0!|#NAME\\?',options:{useRegex:true,maxResults:5},maxChars:500})).ndjson);
 const target=path.join(root,'templates/psi/templates/psi_template.xlsx');await(await SpreadsheetFile.exportXlsx(wb)).save(target);
 const py='import sys,zipfile,xml.etree.ElementTree as E; p=sys.argv[1]; z=zipfile.ZipFile(p); entries=[(i,z.read(i.filename)) for i in z.infolist()]; z.close(); n=b\'xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"\'; out=[]\nfor i,d in entries:\n t=d.replace(n,b\'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"\').replace(b\'<x:\',b\'<\').replace(b\'</x:\',b\'</\') if i.filename.endswith(".xml") and n in d else d\n if t!=d: assert E.tostring(E.fromstring(t))==E.tostring(E.fromstring(d))\n out.append((i,t))\nz=zipfile.ZipFile(p,"w",compression=zipfile.ZIP_DEFLATED)\nfor i,d in out:z.writestr(i,d)\nz.close()';
