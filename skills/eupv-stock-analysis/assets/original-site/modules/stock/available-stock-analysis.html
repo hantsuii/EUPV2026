@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="zh-CN" data-i18n-title-key="pageTitle">
 <head>
   <meta charset="utf-8" />
@@ -197,7 +197,7 @@
     }
     .overview-filters {
       display: grid;
-      grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr) auto;
+      grid-template-columns: repeat(3, minmax(200px, 1fr)) auto;
       gap: 12px;
       align-items: end;
       margin-bottom: 12px;
@@ -435,14 +435,6 @@
 
     <section class="panel">
       <h2 data-i18n="step1">步骤 1：生成库存结果</h2>
-      <div class="engine-row">
-        <label for="engineMode" data-i18n="engine">处理引擎</label>
-        <select id="engineMode" class="engine-select">
-          <option value="javascript" selected data-i18n="engineJs">JavaScript（推荐）</option>
-          <option value="python" data-i18n="enginePy">Python 旧版（备用）</option>
-        </select>
-        <div class="small-tip" data-i18n="engineTip">JavaScript 直接在浏览器中运行；如遇 Excel 兼容问题，可使用 Python 旧版。</div>
-      </div>
             <div class="form-grid">
         <div>
           <label for="inventoryFile" data-i18n="inventoryFile">Inventory 文件（必选）</label>
@@ -493,6 +485,7 @@
       <h2 data-i18n="runStatus">运行状态</h2>
       <div id="status" class="status" data-i18n="waiting">等待运行……</div>
       <a id="downloadLink" class="download-link" style="display:none;" download data-i18n="downloadGenerated">下载生成的文件</a>
+      <a id="weekMonthDownloadLink" class="download-link" style="display:none;" download>下载周/月版</a>
     </section>
 
     <section class="panel">
@@ -533,6 +526,11 @@
         </div>
         <div class="overview-filters">
           <div>
+            <label for="inventoryCategoryFilter" class="label-with-icon"><span class="icon">C</span><span data-i18n="inventoryCategory">类别</span></label>
+            <select id="inventoryCategoryFilter" multiple></select>
+            <div id="inventoryCategorySummary" class="selection-summary is-empty" data-i18n="noSelection">未选择条件</div>
+          </div>
+          <div>
             <label for="inventoryBrandFilter" class="label-with-icon"><span class="icon">B</span><span data-i18n="inventoryBrand">品牌</span></label>
             <select id="inventoryBrandFilter" multiple></select>
             <div id="inventoryBrandSummary" class="selection-summary is-empty" data-i18n="noSelection">未选择条件</div>
@@ -543,7 +541,7 @@
             <div id="inventorySeriesSummary" class="selection-summary is-empty" data-i18n="noSelection">未选择条件</div>
           </div>
           <div class="overview-filter-action">
-            <button id="clearInventoryOverviewFilters" class="btn-secondary" type="button" data-i18n="clearOverviewFilters">清除品牌/系列筛选</button>
+            <button id="clearInventoryOverviewFilters" class="btn-secondary" type="button" data-i18n="clearOverviewFilters">清除类别/品牌/系列筛选</button>
           </div>
         </div>
         <div class="overview-kpis">
@@ -589,20 +587,20 @@
           <div id="categorySelectionSummary" class="selection-summary is-empty" data-i18n="noSelection">未选择条件</div>
         </div>
         <div>
-          <label for="productReportFilter" class="label-with-icon"><span class="icon">R</span><span data-i18n="productReport">Product TCL Report</span></label>
+          <label for="productReportFilter" class="label-with-icon"><span class="icon">R</span><span data-i18n="productReport">Family</span></label>
           <select id="productReportFilter" multiple></select>
           <div id="productReportSelectionSummary" class="selection-summary is-empty" data-i18n="noSelection">未选择条件</div>
         </div>
         <div>
-          <label for="familyFilter" class="label-with-icon"><span class="icon">F</span><span data-i18n="family">系列</span></label>
+          <label for="familyFilter" class="label-with-icon"><span class="icon">F</span><span data-i18n="family">Size</span></label>
           <select id="familyFilter" multiple></select>
           <div id="familySelectionSummary" class="selection-summary is-empty" data-i18n="noSelection">未选择条件</div>
         </div>
         <div class="product-col">
-          <label for="productFilter" class="label-with-icon"><span class="icon">P</span><span data-i18n="product">产品（型号 | SKU | 接头）</span></label>
+          <label for="productFilter" class="label-with-icon"><span class="icon">P</span><span data-i18n="product">产品（型号 | 接头 + 线长）</span></label>
           <select id="productFilter" multiple></select>
           <div id="productSelectionSummary" class="selection-summary is-empty" data-i18n="noSelection">未选择条件</div>
-          <div class="small-tip" data-i18n="productTip">提示：请先选择维度；产品选项会显示型号、SKU 和接头，便于查找。</div>
+          <div class="small-tip" data-i18n="productTip">提示：请先选择维度；产品选项显示型号、接头和线长。</div>
         </div>
         <div>
           <label for="vizStart" data-i18n="startDate">开始日期</label>
@@ -669,8 +667,8 @@
 
   <script src="./stock-i18n.js"></script>
   <script src="../../module-i18n.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+  <script src="../shared/vendor/xlsx.full.min.js"></script>
+  <script src="../shared/vendor/exceljs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
   <script type="module" src="./available-stock-analysis.js"></script>
 </body>

@@ -30,7 +30,7 @@ Each `SKILL.md` file is self-contained and follows this structure:
 ## Reproduction Notes
 
 - All modules are **browser-first** (vanilla JS + SheetJS/ExcelJS/Plotly).
-- Python fallback exists for stock analysis (openpyxl via Pyodide).
+- Stock analysis uses the JavaScript engine only.
 - Business logic is **platform-neutral**: any language (Python, JS, Go) can reproduce it.
 - Each skill file contains enough detail to hand to another AI or developer for complete reimplementation.
 - The `eupv-po-check` skill also includes a working Python implementation (`scripts/po_check.py`) and tests.

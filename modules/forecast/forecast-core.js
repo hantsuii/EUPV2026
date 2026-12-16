@@ -69,11 +69,7 @@
     return value != null && current != null && value < current;
   }
 
-  function valueByAliases(row, aliases) {
-    for (const key of aliases) {
-      if (Object.prototype.hasOwnProperty.call(row, key)) return row[key];
-    }
-    const normalized = new Map(Object.keys(row).map((key) => [key.trim().toLowerCase(), row[key]]));
+  function valueFromNormalized(normalized, aliases) {
     for (const key of aliases) {
       const value = normalized.get(key.toLowerCase());
       if (value !== undefined) return value;
@@ -86,16 +82,23 @@
     const invalidRows = [];
     sourceRows.forEach((source, index) => {
       const rowNumber = index + 2;
-      const rawSeries = valueByAliases(source, ["Series"]);
+      const normalized = new Map(Object.keys(source).map((key) => [key.trim().toLowerCase(), source[key]]));
+      const value = (aliases) => {
+        for (const key of aliases) {
+          if (Object.prototype.hasOwnProperty.call(source, key)) return source[key];
+        }
+        return valueFromNormalized(normalized, aliases);
+      };
+      const rawSeries = value(["Series"]);
       const seriesText = cleanText(rawSeries);
       const isActual = /^actuals?$/i.test(seriesText);
       const series = isActual ? "Actuals" : normalizeMonth(rawSeries);
-      const month = normalizeMonth(valueByAliases(source, ["Month", "Date"]));
-      const category = cleanText(valueByAliases(source, ["Category"])).toUpperCase();
-      const region = cleanText(valueByAliases(source, ["Sales Region", "SalesRegion"]));
-      const country = cleanText(valueByAliases(source, ["Country"]));
-      const mw = toNumber(valueByAliases(source, ["MW"]));
-      const weighted = toNumber(valueByAliases(source, ["MW Weighted", "MWWeighted"]));
+      const month = normalizeMonth(value(["Month", "Date"]));
+      const category = cleanText(value(["Category"])).toUpperCase();
+      const region = cleanText(value(["Sales Region", "SalesRegion"]));
+      const country = cleanText(value(["Country"]));
+      const mw = toNumber(value(["MW"]));
+      const weighted = toNumber(value(["MW Weighted", "MWWeighted"]));
       const reasons = [];
       if (!series) reasons.push("series");
       if (!month) reasons.push("month");

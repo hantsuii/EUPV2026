@@ -15,48 +15,17 @@ const UI = {
   },
 };
 
-const MODULE_I18N = {
-  "./modules/psi/psi-management.html": {
-    zh: { name:"PSI 管理", desc:"以财务库存为基准，生成国家 PSI 模板，滚动计算供给、消耗与月底对账。", badge:"库存计划" },
-    en: { name:"PSI Management", desc:"Generate country PSI templates from financial stock, with rolling supply, demand and month-end reconciliation.", badge:"Inventory Planning" }, icon:"boxes", accent:"teal"
-  },
-  "./modules/sales/sales-change-analysis.html": {
-    zh: { name:"销售分析看板", desc:"追踪销售、目标达成、ASP 与产品结构趋势。", badge:"交互分析" },
-    en: { name:"Sales Analytics", desc:"Track sales, target achievement, ASP, and product-mix trends.", badge:"Interactive" }, icon:"chart", accent:"blue"
-  },
-  "./modules/forecast/forecast-analysis.html": {
-    zh: { name:"销售预测分析", desc:"比较 M+1、M+3、M+6 与累计预测，分析准确率、偏差及权重效果。", badge:"预测分析" },
-    en: { name:"Sales Forecast Accuracy", desc:"Compare M+1, M+3, M+6 and cumulative forecasts for accuracy, bias, and weighting effectiveness.", badge:"Forecasting" }, icon:"forecast", accent:"violet"
-  },
-  "./modules/forecast-sales/forecast-sales-analysis.html": {
-    zh: { name:"组件预测与实际销售", desc:"按地区和统一产品分类比较FCST、实际销售、销售速率与需求参考。", badge:"需求分析" },
-    en: { name:"PV Forecast vs Actual", desc:"Compare forecast, actual sales, product velocity, and demand reference by region and normalized product group.", badge:"Demand Planning" }, icon:"forecast", accent:"teal"
-  },
-  "./modules/stock/available-stock-analysis.html": {
-    zh: { name:"可用库存分析", desc:"整合库存、在途和待分配数据，生成可下载工作簿。", badge:"运营工具" },
-    en: { name:"Available Stock", desc:"Combine stock, in-transit, and allocation data in a downloadable workbook.", badge:"Operations" }, icon:"boxes", accent:"teal"
-  },
-  "./modules/weekly/static-weekly-report.html": {
-    zh: { name:"静态周报", desc:"集中访问离线报告、Excel 汇总和趋势快照。", badge:"报告" },
-    en: { name:"Static Weekly Report", desc:"Access offline reports, Excel summaries, and trend snapshots.", badge:"Reporting" }, icon:"report", accent:"violet"
-  },
-  "./modules/shipment/shipment-details-generator.html": {
-    zh: { name:"Shipment Details 生成", desc:"依据 Shipment Details 与 PICKUP 数据整理 Processed_TCL。", badge:"物流工具" },
-    en: { name:"Shipment Details Generator", desc:"Build Processed_TCL from Shipment Details and PICKUP data.", badge:"Logistics" }, icon:"ship", accent:"amber"
-  },
-  "./modules/po-check/po-check.html": {
-    zh: { name:"PO 核验", desc:"核对 ETA、采购类型、TCL Reference、SKU 与数量。", badge:"核验工具" },
-    en: { name:"PO Check", desc:"Validate ETA, purchase type, TCL Reference, SKU, and quantity.", badge:"Validation" }, icon:"check", accent:"teal"
-  }
-  ,
-  "./modules/odp/odp-shipping-analysis.html": {
-    zh: { name:"ODP 发运分析", desc:"按订单、发货和到货月份分析产品，并评估航线 P90 与运营绩效。", badge:"物流分析" },
-    en: { name:"ODP Shipping Analysis", desc:"Analyze products by order, departure and arrival month, route P90, and operational performance.", badge:"Logistics" }, icon:"ship", accent:"blue"
-  },
-  "./modules/delivery-map/delivery-address-map.html": {
-    zh: { name:"配送地址地图", desc:"按 Model 和日期筛选订单，把当前查询到的配送地址标注在地图上。", badge:"物流分析" },
-    en: { name:"Delivery Address Map", desc:"Filter orders by Model and date, then map their delivery addresses.", badge:"Logistics" }, icon:"ship", accent:"blue"
-  }
+const MODULE_PRESENTATION = {
+  "./modules/psi/psi-management.html": { icon:"boxes", accent:"teal" },
+  "./modules/sales/sales-change-analysis.html": { icon:"chart", accent:"blue" },
+  "./modules/forecast/forecast-analysis.html": { icon:"forecast", accent:"violet" },
+  "./modules/forecast-sales/forecast-sales-analysis.html": { icon:"forecast", accent:"teal" },
+  "./modules/stock/available-stock-analysis.html": { icon:"boxes", accent:"teal" },
+  "./modules/weekly/static-weekly-report.html": { icon:"report", accent:"violet" },
+  "./modules/shipment/shipment-details-generator.html": { icon:"ship", accent:"amber" },
+  "./modules/po-check/po-check.html": { icon:"check", accent:"teal" },
+  "./modules/odp/odp-shipping-analysis.html": { icon:"ship", accent:"blue" },
+  "./modules/delivery-map/delivery-address-map.html": { icon:"ship", accent:"blue" }
 };
 
 const ICONS = {
@@ -88,8 +57,9 @@ function applyHomeLanguage() {
 }
 
 function localizeModule(module) {
-  const entry = MODULE_I18N[module.url]; const text = entry?.[currentLang] || { name:module.name, desc:module.desc, badge:module.badge };
-  return { ...text, icon:entry?.icon || "plus", accent:entry?.accent || "slate" };
+  const presentation = MODULE_PRESENTATION[module.url];
+  const text = module.i18n?.[currentLang] || module;
+  return { ...text, icon:presentation?.icon || "plus", accent:presentation?.accent || "slate" };
 }
 
 async function renderModules() {

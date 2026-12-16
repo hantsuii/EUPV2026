@@ -2,11 +2,11 @@
 
 ## 1. 执行范围
 
-库存分析由 `modules/stock/available-stock-analysis.html`、`modules/stock/available-stock-analysis.js` 和 `modules/stock/stock-analysis-js.js` 实现，并保留 `py/inventory_step1_to_stock.py` 作为 Python 备用引擎。
+库存分析由 `modules/stock/available-stock-analysis.html`、`modules/stock/available-stock-analysis.js` 和 `modules/stock/stock-analysis-js.js` 实现，使用浏览器端 JavaScript 引擎。
 
 Inventory 和 Daily Supply Plan 是必选来源；ODP 和 Orderfile Base 是可选来源。上传文件优先，未上传但勾选默认文件时读取 `templates/` 中的对应文件。
 
-仓库国家映射统一读取 `templates/logical_warehouse_list.xlsx` 第一个 Sheet 的 `Country` 列，列名不可修改。该列为两位国家代码，已为主清单的 153 条记录填入归属。名称匹配忽略大小写和连续空格；Virtual warehouse name / code 为主映射，物理仓库名称 / code 仅在归属唯一时作为别名。Inventory 优先匹配虚拟仓库、再匹配物理仓库，无法匹配时沿用销售组织规则；DSP / ODP 优先匹配完整名称或去除末尾括号代码后的名称，随后按 Arrival Plan 代码识别。订单使用主清单明确映射，未配置仓库报错并提示在该文件补充。相同仓库名的多条记录必须指向同一国家，否则报告冲突。网页每次生成时重新读取文件，JavaScript 和 Python 使用同一份主清单；Python 命令行可通过 `--warehouse-mapping` 指定其他主清单路径。
+仓库国家映射统一读取 `templates/logical_warehouse_list.xlsx` 第一个 Sheet 的 `Country` 列，列名不可修改。该列为两位国家代码，已为主清单的 153 条记录填入归属。名称匹配忽略大小写和连续空格；Virtual warehouse name / code 为主映射，物理仓库名称 / code 仅在归属唯一时作为别名。Inventory 优先匹配虚拟仓库、再匹配物理仓库，无法匹配时沿用销售组织规则；DSP / ODP 优先匹配完整名称或去除末尾括号代码后的名称，随后按 Arrival Plan 代码识别。订单使用主清单明确映射，未配置仓库报错并提示在该文件补充。相同仓库名的多条记录必须指向同一国家，否则报告冲突。网页每次生成时由 JavaScript 引擎重新读取该文件。
 
 系统同时生成可用库存和总库存两套数据：
 
@@ -136,7 +136,7 @@ Inventory Stock + Daily Supply Plan Transit
 - `Arriving Month` / `Arrive month` 按有效的 `ETA Update`、`ETA On S/O` 顺序取月份，均无日期则留空。其余字段读取同名源列，缺失字段留空，日期和数量保留为可排序的 Excel 值。
 - PV 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, New Ark PO Type, ALLOCATION Planning, PRODUCT TYPE, New Ark SKU, Model, Connector, Cable Length, WATT, QUANTITY, MW, PALLETS, CONTAINERS, STATUS, PORT OF LOADING, POL, PORT DESTINATION, ETD On S/O, ETA On S/O, Arriving Month, ODP ETA Port`。
 - ESS 列：`TCL REFERENCE, FX_QTY criteria, CHANNEL, ALLOCATION Planning, New Ark SKU, Product Type, Model, QUANTITY, CONTAINERS, STATUS, POL, PORT DESTINATION, ETD Update, ETA Update, Arrive month, ODP ETA Port`。
-- JS 默认引擎与 Python 备用引擎一致，日维度及周/月维度导出均包含这两张明细表。未上传 ODP 时仅保留表头。
+- JavaScript 引擎在日维度及周/月维度导出中均包含这两张明细表。未上传 ODP 时仅保留表头。
 
 Family 为 `AC Charger`、`Cells`、`Marketing` 的数据既不导出到库存结果 Sheet，也不进入网页可视化、网页筛选项或总库存概览。
 
@@ -292,6 +292,6 @@ Available Qty = In-stock + 日期范围内在途 - To be allocated
 
 总库存口径下仍不扣除待分配。支持 Daily、Weekly、Monthly 三种粒度，以及总计、按产品拆分、按仓库拆分三种曲线模式。ODP、MIXED 来源线继续保留。
 
-## 12. 双引擎
+## 12. JavaScript 引擎
 
-JavaScript 引擎负责默认处理并直接将内存数据交给网页；Python Legacy 引擎生成相同的库存 Sheet，并通过可视化旁路数据恢复 Size、ODP 和来源明细，避免把 Size 或 ODP 数量写入库存 Sheet。
+JavaScript 引擎生成库存工作簿，并直接将内存中的可视化数据交给网页；可视化旁路数据恢复 Size、ODP 和来源明细，避免把 Size 或 ODP 数量写入库存 Sheet。

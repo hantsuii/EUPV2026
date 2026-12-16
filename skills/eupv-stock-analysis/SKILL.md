@@ -1,6 +1,6 @@
 ---
 name: eupv-stock-analysis
-description: Available stock analysis module that merges inventory, daily supply plan, ODP transit, and to-be-allocated order data into a unified stock workbook with daily transit columns. Supports dual engines (JavaScript/ExcelJS and Python/openpyxl) with identical output. Use this pattern when you need to combine multiple supply-chain data sources into a single stock visibility workbook with MW conversion, zero-SKU filtering, and interactive visualization. Platform-agnostic logic.
+description: Available stock analysis module that merges inventory, daily supply plan, ODP transit, and to-be-allocated order data into a unified stock workbook with daily transit columns. Uses a JavaScript/ExcelJS engine with MW conversion, zero-SKU filtering, and interactive visualization. Use this pattern when you need to combine multiple supply-chain data sources into a single stock visibility workbook. Platform-agnostic logic.
 ---
 
 # Available Stock Analysis — Generic Pattern
@@ -102,7 +102,7 @@ activeSKU = set of SKUs where ANY of:
 2. If a SKU is active but has zero in a specific WH row → that row is kept (filter is SKU-level, not row-level).
 3. If only To-be-allocated has quantity → create corresponding SKU/WH row.
 4. To-be-allocated detail with `Ordered Qty = 0` → not output.
-5. Defense: JS visualization layer re-filters; Python fallback also re-filters.
+5. Defense: the JavaScript visualization layer re-filters.
 
 ## 6. Stock Output Workbook
 
@@ -169,19 +169,12 @@ To be allocated = sum of ordered qty
 Available Qty = In-stock + In-transit(range) - To be allocated
 ```
 
-## 8. Dual Engine Architecture
+## 8. JavaScript Execution
 
-### JavaScript (Default)
 - SheetJS (0.18.5) for reading source files
 - ExcelJS (4.4.0) for reading template, building output workbook, writing download file
 - Visualization data passed directly from memory
-
-### Python Legacy (Fallback)
-- Pyodide executes `inventory_step1_to_stock.py`
-- Uses openpyxl for all workbook operations
-- Visualization data read from generated `stock` and `_Transit Source Map` sheets
-
-**Both engines produce identical numerical output.** JS is preferred for speed; Python fallback preserves Excel metadata (custom names, external links, comments) that ExcelJS cannot fully retain.
+Stock analysis runs in JavaScript in the browser. The legacy Python/Pyodide engine has been removed.
 
 ## 9. Reproduction Checklist
 
@@ -194,8 +187,8 @@ Available Qty = In-stock + In-transit(range) - To be allocated
 7. [ ] Generate `To be allocated` detail and `_Transit Source Map` provenance sheets.
 8. [ ] Build cascading filter UI: WH → Category → Product TCL Report → Family → Product.
 9. [ ] Render stock overview donuts, cumulative stock curve, and detail table.
-10. [ ] Provide downloadable workbook and optional Python fallback.
+10. [ ] Provide downloadable workbook.
 
 ## Packaged resources
 
-Treat [references/calculation-logic.md](references/calculation-logic.md) as authoritative; it supersedes earlier summaries above where the current implementation adds total-stock mode, Domestic Stock, split provenance, and high-stock reporting. Read [references/reproduction.md](references/reproduction.md) before running. The exact browser module, Python fallback, and structural stock template are under `assets/original-site/`. Verify sources with `python scripts/verify_package.py`.
+Treat [references/calculation-logic.md](references/calculation-logic.md) as authoritative; it supersedes earlier summaries above where the current implementation adds total-stock mode, Domestic Stock, split provenance, and high-stock reporting. Read [references/reproduction.md](references/reproduction.md) before running. The exact browser module and structural stock template are under `assets/original-site/`. Verify sources with `python scripts/verify_package.py`.

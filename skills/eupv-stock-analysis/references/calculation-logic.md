@@ -4,12 +4,7 @@
 
 入口为 `modules/stock/available-stock-analysis.html`，页面逻辑为 `modules/stock/available-stock-analysis.js`。
 
-库存输出有两套可切换引擎：
-
-1. JavaScript 默认路径：`stock-analysis-js.js` 使用 SheetJS 读取来源文件，使用 ExcelJS 读取 `stock_template.xlsx` 并写出 `stock`、`To be allocated`、`_Transit Source Map`。
-2. Python Legacy 回退路径：`py/inventory_step1_to_stock.py` 由 Pyodide 执行，保留原有 openpyxl 流程。
-
-两套路径的输入优先级、日期范围、SKU 映射、来源清洗、计算公式、Product 标签和零数量 SKU 过滤保持一致。JS 路径生成后直接把内存中的可视化数据交给页面；Python 路径则从生成的 `stock` 和 `_Transit Source Map` 读取可视化数据。
+库存分析仅使用 JavaScript：`stock-analysis-js.js` 使用 SheetJS 读取来源文件，使用 ExcelJS 读取 `stock_template.xlsx` 并写出 `stock`、`To be allocated`、`_Transit Source Map`。生成后，页面直接使用内存中的可视化数据。
 
 Inventory 和 Daily Supply Plan 必须提供；ODP 和 Orderfile Base 可选。上传文件优先，未上传但勾选仓库默认文件时读取 `templates/` 中的对应文件。默认日期范围为 `2026-08-01` 至 `2026-12-31`。
 
@@ -145,6 +140,6 @@ Daily Supply Plan 和 ODP 数量累加到相同的 `(SKU, WH, 日期)`。同一�
 - 图表、筛选和明细表都不显示四来源均为零的 SKU。
 - 页面新增独立的“高库存产品”表，固定读取可用口径，不随页面切换到总库存口径而改变。按 `(Model, WH)` 汇总；在库可用库存大于 5,000，或当前可视化日期范围内在途可用库存合计大于 10,000 时入表。表格列出版型、仓库、在库可用库存、在途合计以及范围内逐月在途数量，触发阈值的数值使用红色突出显示，并跟随页面维度筛选。
 
-## 8. 模板兼容性和回退
+## 8. 模板兼容性
 
-JS 输出已用当前真实模板和来源文件与 Python Legacy 对比，数量结果一致，并保留主数据 sheet、表格、公式和生成的输出 sheet。ExcelJS 对部分自定义名称、外部链接、批注等历史工作簿元数据的保留能力有限；如果这些元数据影响用户后续 Excel 工作流，页面选择 Python Legacy 生成文件。
+JS 输出已用当前真实模板和来源文件核对数量结果，并保留主数据 sheet、表格、公式和生成的输出 sheet。ExcelJS 对部分自定义名称、外部链接、批注等历史工作簿元数据的保留能力有限；使用这类元数据时，应核对生成文件中的保留情况。

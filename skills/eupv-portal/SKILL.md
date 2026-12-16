@@ -122,7 +122,6 @@ project-root/
 │   ├── shipment/
 │   └── weekly/
 ├── templates/              # Default warehouse files for modules
-├── py/                     # Python fallback scripts
 └── logic/                  # Business-logic documentation (.md)
 ```
 

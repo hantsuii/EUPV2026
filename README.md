@@ -56,7 +56,7 @@ Webhook 优先于邮件。若服务端尚未配置，主页会提供发送到管
 功能：
 - 上传必填文件：`Inventory Step1`、`Stock 模板`
 - 上传可选文件：`DailySupplyPlan`、`EUPV ODP MASTER`、`Orderfile_Base_Realtime`
-- 浏览器端默认运行 JavaScript 库存分析引擎；保留 `py/inventory_step1_to_stock.py` 作为 Python Legacy 回退
+- 库存分析只使用浏览器端 JavaScript 引擎，库存工作簿在本地处理
 - 输出并下载 `stock_output_YYYYMMDD.xlsx`
 
 ### 自动保存 GitHub 历史
@@ -64,7 +64,7 @@ Webhook 优先于邮件。若服务端尚未配置，主页会提供发送到管
 库存分析生成文件后，会自动将 `Stock_YYYYMMDD.xlsx` 上传到仓库的 `Stcok History` 目录；同一天重复生成会更新当天文件。页面中的仓库已预填为 `hantsuii/EUPV2026`，首次使用时填写 GitHub Token 并点击“保存配置”。Token 需要目标仓库的 Contents 读写权限（Fine-grained token 只需授予该仓库）。未填写 Token 时仍可正常下载本地文件。
 
 仓库内附带：
-- 处理代码：`py/inventory_step1_to_stock.py`
+- 处理代码：`modules/stock/available-stock-analysis.js`、`modules/stock/stock-analysis-js.js`
 - 模板文件：`templates/stock_template.xlsx`
 - 生成的库存 Sheet 会优先按 SKU 从 `SKU` sheet 匹配，Product 检索标签显示 `Model | Connector + Cable Length`；`Size` 仅用于网页筛选
 - Inventory、Daily Supply Plan、ODP、To be allocated 四个来源均无数量的 SKU，不进入生成的 `stock` 和页面展示

@@ -1,66 +1,186 @@
 ﻿{
-    "portal_title":  "Business Analytics Portal",
-    "portal_subtitle":  "Choose a module to open the analysis page.",
-    "modules":  [
-                    {
-                        "name": "PSI Management",
-                        "desc": "Generate financial-stock-based PSI templates with supply, demand and monthly reconciliation.",
-                        "url": "./modules/psi/psi-management.html",
-                        "badge": "Inventory Planning"
-                    },
-                    {
-                        "name":  "Sales Change Analysis (Web)",
-                        "desc":  "Upload Order details and view KPI + A/B/C/D/E sales analysis pages (non-Streamlit).",
-                        "url":  "./modules/sales/sales-change-analysis.html",
-                        "badge":  "Interactive"
-                    },
-                    {
-                        "name":  "Sales Forecast Accuracy",
-                        "desc":  "Compare M+1, M+3, M+6 and cumulative forecasts with completed-month actuals.",
-                        "url":  "./modules/forecast/forecast-analysis.html",
-                        "badge":  "Interactive"
-                    },
-                    {
-                        "name":  "PV Forecast vs Actual Sales",
-                        "desc":  "Compare Country FCST with invoiced PV sales by region and normalized product group, including sales velocity and demand reference.",
-                        "url":  "./modules/forecast-sales/forecast-sales-analysis.html",
-                        "badge":  "Forecasting"
-                    },
-                    {
-                        "name":  "Available Stock Analysis",
-                        "desc":  "Upload source files and generate a downloadable stock workbook.",
-                        "url":  "./modules/stock/available-stock-analysis.html",
-                        "badge":  "Interactive"
-                    },
-                    {
-                        "name":  "Static Weekly Report",
-                        "desc":  "Static report page hosted directly on Cloudflare Pages.",
-                        "url":  "./modules/weekly/static-weekly-report.html",
-                        "badge":  "Static"
-                    },
-                    {
-                        "name":  "Shipment Details生成",
-                        "desc":  "Generate Processed_TCL sheet from Shipment Details and PICKUP files.",
-                        "url":  "./modules/shipment/shipment-details-generator.html",
-                        "badge":  "Interactive"
-                    },
-                    {
-                        "name":  "PO Check",
-                        "desc":  "Compare purchase orders with ODP PO Check for ETA, type, TCL reference, SKU and quantity differences.",
-                        "url":  "./modules/po-check/po-check.html",
-                        "badge":  "Interactive"
-                    },
-                    {
-                        "name":  "ODP Shipping Analysis",
-                        "desc":  "Analyze route lead times, P70/P85/P90 service levels and maintain port mappings.",
-                        "url":  "./modules/odp/odp-shipping-analysis.html",
-                        "badge":  "Interactive"
-                    },
-                    {
-                        "name": "Delivery Address Map",
-                        "desc": "Filter order delivery addresses by Model and date, then locate selected destinations on a map.",
-                        "url": "./modules/delivery-map/delivery-address-map.html",
-                        "badge": "Interactive"
-                    }
-                ]
+  "portal_title": "Business Analytics Portal",
+  "portal_subtitle": "Choose a module to open the analysis page.",
+  "modules": [
+    {
+      "name": "PSI Management",
+      "desc": "Generate financial-stock-based PSI templates with supply, demand and monthly reconciliation.",
+      "url": "./modules/psi/psi-management.html",
+      "badge": "Inventory Planning",
+      "i18n": {
+        "zh": {
+          "name": "PSI 管理",
+          "desc": "以财务库存为基准，生成国家 PSI 模板，滚动计算供给、消耗与月底对账。",
+          "badge": "库存计划"
+        },
+        "en": {
+          "name": "PSI Management",
+          "desc": "Generate country PSI templates from financial stock, with rolling supply, demand and month-end reconciliation.",
+          "badge": "Inventory Planning"
+        }
+      }
+    },
+    {
+      "name": "Sales Change Analysis (Web)",
+      "desc": "Upload Order details and view KPI + A/B/C/D/E sales analysis pages (non-Streamlit).",
+      "url": "./modules/sales/sales-change-analysis.html",
+      "badge": "Interactive",
+      "i18n": {
+        "zh": {
+          "name": "销售分析看板",
+          "desc": "追踪销售、目标达成、ASP 与产品结构趋势。",
+          "badge": "交互分析"
+        },
+        "en": {
+          "name": "Sales Analytics",
+          "desc": "Track sales, target achievement, ASP, and product-mix trends.",
+          "badge": "Interactive"
+        }
+      }
+    },
+    {
+      "name": "Sales Forecast Accuracy",
+      "desc": "Compare M+1, M+3, M+6 and cumulative forecasts with completed-month actuals.",
+      "url": "./modules/forecast/forecast-analysis.html",
+      "badge": "Interactive",
+      "i18n": {
+        "zh": {
+          "name": "销售预测分析",
+          "desc": "比较 M+1、M+3、M+6 与累计预测，分析准确率、偏差及权重效果。",
+          "badge": "预测分析"
+        },
+        "en": {
+          "name": "Sales Forecast Accuracy",
+          "desc": "Compare M+1, M+3, M+6 and cumulative forecasts for accuracy, bias, and weighting effectiveness.",
+          "badge": "Forecasting"
+        }
+      }
+    },
+    {
+      "name": "PV Forecast vs Actual Sales",
+      "desc": "Compare Country FCST with invoiced PV sales by region and normalized product group, including sales velocity and demand reference.",
+      "url": "./modules/forecast-sales/forecast-sales-analysis.html",
+      "badge": "Forecasting",
+      "i18n": {
+        "zh": {
+          "name": "组件预测与实际销售",
+          "desc": "按地区和统一产品分类比较FCST、实际销售、销售速率与需求参考。",
+          "badge": "需求分析"
+        },
+        "en": {
+          "name": "PV Forecast vs Actual",
+          "desc": "Compare forecast, actual sales, product velocity, and demand reference by region and normalized product group.",
+          "badge": "Demand Planning"
+        }
+      }
+    },
+    {
+      "name": "Available Stock Analysis",
+      "desc": "Upload source files and generate a downloadable stock workbook.",
+      "url": "./modules/stock/available-stock-analysis.html",
+      "badge": "Interactive",
+      "i18n": {
+        "zh": {
+          "name": "可用库存分析",
+          "desc": "整合库存、在途和待分配数据，生成可下载工作簿。",
+          "badge": "运营工具"
+        },
+        "en": {
+          "name": "Available Stock",
+          "desc": "Combine stock, in-transit, and allocation data in a downloadable workbook.",
+          "badge": "Operations"
+        }
+      }
+    },
+    {
+      "name": "Static Weekly Report",
+      "desc": "Static report page hosted directly on Cloudflare Pages.",
+      "url": "./modules/weekly/static-weekly-report.html",
+      "badge": "Static",
+      "i18n": {
+        "zh": {
+          "name": "静态周报",
+          "desc": "集中访问离线报告、Excel 汇总和趋势快照。",
+          "badge": "报告"
+        },
+        "en": {
+          "name": "Static Weekly Report",
+          "desc": "Access offline reports, Excel summaries, and trend snapshots.",
+          "badge": "Reporting"
+        }
+      }
+    },
+    {
+      "name": "Shipment Details生成",
+      "desc": "Generate Processed_TCL sheet from Shipment Details and PICKUP files.",
+      "url": "./modules/shipment/shipment-details-generator.html",
+      "badge": "Interactive",
+      "i18n": {
+        "zh": {
+          "name": "Shipment Details 生成",
+          "desc": "依据 Shipment Details 与 PICKUP 数据整理 Processed_TCL。",
+          "badge": "物流工具"
+        },
+        "en": {
+          "name": "Shipment Details Generator",
+          "desc": "Build Processed_TCL from Shipment Details and PICKUP data.",
+          "badge": "Logistics"
+        }
+      }
+    },
+    {
+      "name": "PO Check",
+      "desc": "Compare purchase orders with ODP PO Check for ETA, type, TCL reference, SKU and quantity differences.",
+      "url": "./modules/po-check/po-check.html",
+      "badge": "Interactive",
+      "i18n": {
+        "zh": {
+          "name": "PO 核验",
+          "desc": "核对 ETA、采购类型、TCL Reference、SKU 与数量。",
+          "badge": "核验工具"
+        },
+        "en": {
+          "name": "PO Check",
+          "desc": "Validate ETA, purchase type, TCL Reference, SKU, and quantity.",
+          "badge": "Validation"
+        }
+      }
+    },
+    {
+      "name": "ODP Shipping Analysis",
+      "desc": "Analyze route lead times, P70/P85/P90 service levels and maintain port mappings.",
+      "url": "./modules/odp/odp-shipping-analysis.html",
+      "badge": "Interactive",
+      "i18n": {
+        "zh": {
+          "name": "ODP 发运分析",
+          "desc": "按订单、发货和到货月份分析产品，并评估航线 P90 与运营绩效。",
+          "badge": "物流分析"
+        },
+        "en": {
+          "name": "ODP Shipping Analysis",
+          "desc": "Analyze products by order, departure and arrival month, route P90, and operational performance.",
+          "badge": "Logistics"
+        }
+      }
+    },
+    {
+      "name": "Delivery Address Map",
+      "desc": "Filter order delivery addresses by Model and date, then locate selected destinations on a map.",
+      "url": "./modules/delivery-map/delivery-address-map.html",
+      "badge": "Interactive",
+      "i18n": {
+        "zh": {
+          "name": "配送地址地图",
+          "desc": "按 Model 和日期筛选订单，把当前查询到的配送地址标注在地图上。",
+          "badge": "物流分析"
+        },
+        "en": {
+          "name": "Delivery Address Map",
+          "desc": "Filter orders by Model and date, then map their delivery addresses.",
+          "badge": "Logistics"
+        }
+      }
+    }
+  ]
 }

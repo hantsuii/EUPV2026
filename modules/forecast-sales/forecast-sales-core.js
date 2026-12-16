@@ -49,16 +49,18 @@
     return Number.isFinite(parsed) ? parsed : null;
   }
 
-  function rowValue(row, aliases) {
-    for (const alias of aliases) {
-      if (Object.prototype.hasOwnProperty.call(row, alias)) return row[alias];
-    }
+  function rowValueAccessor(row) {
     const normalized = new Map(Object.entries(row || {}).map(([key, value]) => [String(key).trim().toLowerCase(), value]));
-    for (const alias of aliases) {
-      const value = normalized.get(String(alias).toLowerCase());
-      if (value !== undefined) return value;
-    }
-    return null;
+    return (aliases) => {
+      for (const alias of aliases) {
+        if (Object.prototype.hasOwnProperty.call(row, alias)) return row[alias];
+      }
+      for (const alias of aliases) {
+        const value = normalized.get(String(alias).toLowerCase());
+        if (value !== undefined) return value;
+      }
+      return null;
+    };
   }
 
   function normalizeMonth(value) {
@@ -127,8 +129,8 @@
     return match ? STAGE_LABELS[Number(match[1])] : raw;
   }
 
-  function brandFrom(row, source, model) {
-    const explicit = upper(rowValue(row, ["Brand"]));
+  function brandFrom(value, source, model) {
+    const explicit = upper(value(["Brand"]));
     if (source === "actual") {
       if (explicit.includes("SUNPOWER")) return "SunPower";
       if (explicit === "TCL" || explicit.startsWith("TCL ")) return "TCL";
@@ -137,10 +139,10 @@
     if (/^(HSM-|TCL-|S4-)/.test(model)) return "TCL";
     if (explicit.includes("SUNPOWER")) return "SunPower";
     if (explicit === "TCL" || explicit.startsWith("TCL ")) return "TCL";
-    const line = upper(rowValue(row, ["Product Line"]));
+    const line = upper(value(["Product Line"]));
     if (line.startsWith("SPR_") || line.includes("P7") || line.includes("MAX")) return "SunPower";
     if (line.startsWith("TCL_")) return "TCL";
-    return source === "forecast" ? "Unknown" : (cleanText(rowValue(row, ["Brand"])) || "Unknown");
+    return source === "forecast" ? "Unknown" : (cleanText(value(["Brand"])) || "Unknown");
   }
 
   function suffixCfp(text) {
@@ -151,13 +153,13 @@
     return cleanText(value).replace(/[_]+/g, " ").replace(/\s+/g, " ");
   }
 
-  function classifyPvProduct(row, source) {
-    const model = upper(rowValue(row, ["Model", "Model name"]));
-    const anaplan = upper(rowValue(row, ["Anaplan PL5"]));
-    const conso = upper(rowValue(row, ["Product Conso"]));
-    const family = upper(rowValue(row, ["Product Family"]));
+  function classifyPvProduct(value, source) {
+    const model = upper(value(["Model", "Model name"]));
+    const anaplan = upper(value(["Anaplan PL5"]));
+    const conso = upper(value(["Product Conso"]));
+    const family = upper(value(["Product Family"]));
     const combined = `${model} ${anaplan} ${conso} ${family}`;
-    const brand = brandFrom(row, source, model);
+    const brand = brandFrom(value, source, model);
     const cfp = suffixCfp(combined);
 
     if (/P7/.test(combined)) {
@@ -187,18 +189,18 @@
     }
 
     if (/^(SPR-)?MAX/.test(model) || /MAX/.test(anaplan)) {
-      const stable = readableFallback(rowValue(row, ["Anaplan PL5"])) || readableFallback(rowValue(row, ["Product Family"])) || "MAX";
+      const stable = readableFallback(value(["Anaplan PL5"])) || readableFallback(value(["Product Family"])) || "MAX";
       return `SunPower · ${stable}`;
     }
 
     if (/^SPR-(E\d+|X\d+)-/.test(model)) {
-      const stable = readableFallback(rowValue(row, ["Anaplan PL5"])) || model.replace(/-\d{3}$/, "");
+      const stable = readableFallback(value(["Anaplan PL5"])) || model.replace(/-\d{3}$/, "");
       return `SunPower · ${stable}`;
     }
 
-    if (conso && conso !== "EXCLUDE") return `${brand} · ${readableFallback(rowValue(row, ["Product Conso"]))}${cfp}`;
-    if (anaplan) return `${brand} · ${readableFallback(rowValue(row, ["Anaplan PL5"]))}${cfp}`;
-    return `Unmapped · ${cleanText(rowValue(row, ["Model", "Model name"])) || "Unknown"}`;
+    if (conso && conso !== "EXCLUDE") return `${brand} · ${readableFallback(value(["Product Conso"]))}${cfp}`;
+    if (anaplan) return `${brand} · ${readableFallback(value(["Anaplan PL5"]))}${cfp}`;
+    return `Unmapped · ${cleanText(value(["Model", "Model name"])) || "Unknown"}`;
   }
 
   function forecastMonthHeaders(rawRows) {
@@ -215,21 +217,22 @@
     const mappings = new Map();
     const quality = { sourceRows: rawRows.length, pvRows: 0, excludedNonPv: 0, outsideScope: 0, manualRegionRows: 0, unmappedRows: 0, invalidValues: 0 };
     rawRows.forEach((row, index) => {
-      if (upper(rowValue(row, ["Product Category"])) !== "PV") { quality.excludedNonPv += 1; return; }
+      const value = rowValueAccessor(row);
+      if (upper(value(["Product Category"])) !== "PV") { quality.excludedNonPv += 1; return; }
       quality.pvRows += 1;
-      const customer = cleanText(rowValue(row, ["Customer name"]));
-      const regionInfo = normalizeRegion(rowValue(row, ["Region"]), customer);
+      const customer = cleanText(value(["Customer name"]));
+      const regionInfo = normalizeRegion(value(["Region"]), customer);
       if (!regionInfo.supported) { quality.outsideScope += 1; return; }
       if (regionInfo.manual) quality.manualRegionRows += 1;
-      const sourceModel = cleanText(rowValue(row, ["Model name"]));
-      const stage = normalizeStage(rowValue(row, ["Stage"]));
-      const product = classifyPvProduct(row, "forecast");
+      const sourceModel = cleanText(value(["Model name"]));
+      const stage = normalizeStage(value(["Stage"]));
+      const product = classifyPvProduct(value, "forecast");
       if (product.startsWith("Unmapped")) quality.unmappedRows += 1;
       mappings.set(`forecast|${sourceModel}|${product}`, { source: "FCST", sourceModel, product });
       monthHeaders.forEach((header) => {
-        const mw = toNumber(rowValue(row, [header]));
+        const mw = toNumber(value([header]));
         if (mw == null) {
-          const raw = rowValue(row, [header]);
+          const raw = value([header]);
           if (raw != null && cleanText(raw)) quality.invalidValues += 1;
           return;
         }
@@ -245,16 +248,17 @@
     const mappings = new Map();
     const quality = { sourceRows: rawRows.length, pvRows: 0, excludedNonPv: 0, outsideScope: 0, unmappedRows: 0, invalidRows: 0 };
     rawRows.forEach((row, index) => {
-      if (upper(rowValue(row, ["Category"])) !== "PV") { quality.excludedNonPv += 1; return; }
+      const value = rowValueAccessor(row);
+      if (upper(value(["Category"])) !== "PV") { quality.excludedNonPv += 1; return; }
       quality.pvRows += 1;
-      const regionInfo = normalizeRegion(rowValue(row, ["Region"]), rowValue(row, ["Customer Level 6 NAME"]));
+      const regionInfo = normalizeRegion(value(["Region"]), value(["Customer Level 6 NAME"]));
       if (!regionInfo.supported) { quality.outsideScope += 1; return; }
-      const month = normalizeMonth(rowValue(row, ["Month"]));
-      const mw = toNumber(rowValue(row, ["Total MW"]));
-      const status = upper(rowValue(row, ["Order Status2"])).toLowerCase();
+      const month = normalizeMonth(value(["Month"]));
+      const mw = toNumber(value(["Total MW"]));
+      const status = upper(value(["Order Status2"])).toLowerCase();
       if (!month || mw == null || !["invoiced", "confirm"].includes(status)) { quality.invalidRows += 1; return; }
-      const sourceModel = cleanText(rowValue(row, ["Model"]));
-      const product = classifyPvProduct(row, "actual");
+      const sourceModel = cleanText(value(["Model"]));
+      const product = classifyPvProduct(value, "actual");
       if (product.startsWith("Unmapped")) quality.unmappedRows += 1;
       mappings.set(`actual|${sourceModel}|${product}`, { source: "Sales", sourceModel, product });
       records.push({ sourceRow: index + 2, month, region: regionInfo.region, product, sourceModel, status, mw });

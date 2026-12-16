@@ -2,6 +2,7 @@
 import { buildStockOutputJs } from "./stock-analysis-js.js";
 
 const downloadLinkEl = document.getElementById("downloadLink");
+const weekMonthDownloadLinkEl = document.getElementById("weekMonthDownloadLink");
 const vizPanelEl = document.getElementById("vizPanel");
 
 const runBtn = document.getElementById("runBtn");
@@ -17,7 +18,6 @@ const useRepoOdpMasterEl = document.getElementById("useRepoOdpMaster");
 const useRepoOrderfileEl = document.getElementById("useRepoOrderfile");
 const transitStartInput = document.getElementById("transitStart");
 const transitEndInput = document.getElementById("transitEnd");
-const engineModeEl = document.getElementById("engineMode");
 const stockModeEl = document.getElementById("stockMode");
 
 const whFilterEl = document.getElementById("whFilter");
@@ -50,8 +50,10 @@ const pvStatusChartEl = document.getElementById("pvStatusChart");
 const essStatusChartEl = document.getElementById("essStatusChart");
 const hpStatusChartEl = document.getElementById("hpStatusChart");
 const inventoryStatusTableEl = document.getElementById("inventoryStatusTable");
+const inventoryCategoryFilterEl = document.getElementById("inventoryCategoryFilter");
 const inventoryBrandFilterEl = document.getElementById("inventoryBrandFilter");
 const inventorySeriesFilterEl = document.getElementById("inventorySeriesFilter");
+const inventoryCategorySummaryEl = document.getElementById("inventoryCategorySummary");
 const inventoryBrandSummaryEl = document.getElementById("inventoryBrandSummary");
 const inventorySeriesSummaryEl = document.getElementById("inventorySeriesSummary");
 const clearInventoryOverviewFiltersEl = document.getElementById("clearInventoryOverviewFilters");
@@ -65,8 +67,6 @@ const historyPanelEl = document.getElementById("historyPanel");
 const historyChartEl = document.getElementById("historyChart");
 const historyTableEl = document.getElementById("historyTable");
 
-let pyodide = null;
-let pyReady = false;
 let chart = null;
 let historyChart = null;
 let pvStatusChart = null;
@@ -90,6 +90,12 @@ const vizState = {
   stockMode: "available",
 };
 
+const WEB_EXCLUDED_FAMILIES = new Set(["AC CHARGER", "MARKETING", "CELLS"]);
+
+function isWebExcludedRow(row) {
+  return WEB_EXCLUDED_FAMILIES.has(String(row?.Family || "").trim().toUpperCase());
+}
+
 function resultQuantityLabel() {
   return t(vizState.stockMode === "total" ? "totalQty" : "availableQty");
 }
@@ -98,19 +104,22 @@ function stockSeriesLabel() {
   return t(vizState.stockMode === "total" ? "totalStock" : "availableStock");
 }
 
-function setModeDownloads(availableBytes, totalBytes) {
+function setModeDownloads(availableBytes, totalBytes, availableWeekMonthBytes, totalWeekMonthBytes) {
   for (const item of Object.values(vizState.modeDownloads || {})) {
     if (item?.url) URL.revokeObjectURL(item.url);
+    if (item?.weekMonthUrl) URL.revokeObjectURL(item.weekMonthUrl);
   }
   const now = new Date();
   const dateStamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
-  const makeItem = (bytes, suffix) => ({
+  const makeItem = (bytes, weekMonthBytes, suffix) => ({
     url: URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })),
     fileName: `Stock_${suffix}_${dateStamp}.xlsx`,
+    weekMonthUrl: URL.createObjectURL(new Blob([weekMonthBytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })),
+    weekMonthFileName: `Stock_${suffix}_${dateStamp}_WeekMonth.xlsx`,
   });
   vizState.modeDownloads = {
-    available: makeItem(availableBytes, "Available"),
-    total: makeItem(totalBytes, "Total"),
+    available: makeItem(availableBytes, availableWeekMonthBytes, "Available"),
+    total: makeItem(totalBytes, totalWeekMonthBytes, "Total"),
   };
 }
 
@@ -121,6 +130,10 @@ function showModeDownload(mode) {
   downloadLinkEl.download = item.fileName;
   downloadLinkEl.textContent = t("download", { file: item.fileName });
   downloadLinkEl.style.display = "inline-block";
+  weekMonthDownloadLinkEl.href = item.weekMonthUrl;
+  weekMonthDownloadLinkEl.download = item.weekMonthFileName;
+  weekMonthDownloadLinkEl.textContent = t("download", { file: item.weekMonthFileName });
+  weekMonthDownloadLinkEl.style.display = "inline-block";
 }
 
 const SOURCE_TAG = {
@@ -186,12 +199,21 @@ async function uploadGeneratedStock(bytes, fileName) {
 }
 function stockHistoryRows(bytes, date) {
   const workbook = XLSX.read(bytes, { type: "array", cellDates: true });
-  const sheet = workbook.Sheets.stock || workbook.Sheets[workbook.SheetNames[0]];
-  if (!sheet) return null;
-  const rows = XLSX.utils.sheet_to_json(sheet, { defval: 0 });
+  // Removed SKU is an audit copy of rows already present in the normal stock sheets.
+  const stockSheetNames = ["NL_PV", "FR_PV", "UK_PV", "ES_PV", "IT_PV", "ESS+HP Stock"];
+  const sheets = stockSheetNames.map((name) => workbook.Sheets[name]).filter(Boolean);
+  if (!sheets.length) {
+    const fallback = workbook.Sheets.stock || workbook.Sheets[workbook.SheetNames[0]];
+    if (fallback) sheets.push(fallback);
+  }
+  if (!sheets.length) return null;
+  const rows = sheets.flatMap((sheet) => XLSX.utils.sheet_to_json(sheet, { defval: 0 }));
   const find = (row, names) => { const key = Object.keys(row).find((x) => names.includes(String(x).trim().toLowerCase())); return Number(key ? row[key] : 0) || 0; };
-  const transitKeys = rows.length ? Object.keys(rows[0]).filter((key) => /^\d{4}[-/]\d{1,2}[-/]\d{1,2}$/.test(String(key).trim()) || /^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(String(key).trim())) : [];
-  return { date, stock: rows.reduce((s, r) => s + find(r, ["stock", "inventory"]) + find(r, ["domestic stock"]), 0), transit: rows.reduce((s, r) => s + transitKeys.reduce((n, key) => n + (Number(r[key]) || 0), 0), 0), allocated: rows.reduce((s, r) => s + find(r, ["to be allocated", "allocated"]), 0) };
+  const transitKeys = rows.length ? Array.from(new Set(rows.flatMap((row) => Object.keys(row).filter((key) => /^\d{4}[-/.]\d{1,2}[-/.]\d{1,2}$/.test(String(key).trim()) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}$/.test(String(key).trim()))))) : [];
+  const allocationSheet = workbook.Sheets["To be allocated"];
+  const allocationRows = allocationSheet ? XLSX.utils.sheet_to_json(allocationSheet, { defval: 0 }) : [];
+  const allocated = allocationRows.reduce((sum, row) => sum + find(row, ["ordered qty", "to be allocated", "allocated"]), 0);
+  return { date, stock: rows.reduce((s, r) => s + find(r, ["stock", "inventory"]), 0), transit: rows.reduce((s, r) => s + transitKeys.reduce((n, key) => n + (Number(r[key]) || 0), 0), 0), allocated };
 }
 async function loadStockHistory() {
   const config = githubConfig();
@@ -217,8 +239,8 @@ async function loadStockHistory() {
 const levelDefs = [
   { key: "WH", el: whFilterEl },
   { key: "Category", el: categoryFilterEl },
-  { key: "ProductTCLReport", el: productReportFilterEl },
-  { key: "Family", el: familyFilterEl },
+  { key: "Family", el: productReportFilterEl },
+  { key: "Size", el: familyFilterEl },
   { key: "ProductKey", el: productFilterEl, labelKey: "ProductKeyLabel" },
 ];
 
@@ -230,11 +252,15 @@ function setStatus(key, params = {}) {
 function resetDownloadLink() {
   for (const item of Object.values(vizState.modeDownloads || {})) {
     if (item?.url) URL.revokeObjectURL(item.url);
+    if (item?.weekMonthUrl) URL.revokeObjectURL(item.weekMonthUrl);
   }
   vizState.modeDownloads = {};
   downloadLinkEl.style.display = "none";
   downloadLinkEl.removeAttribute("href");
   downloadLinkEl.removeAttribute("download");
+  weekMonthDownloadLinkEl.style.display = "none";
+  weekMonthDownloadLinkEl.removeAttribute("href");
+  weekMonthDownloadLinkEl.removeAttribute("download");
 }
 
 function escapeHtml(text) {
@@ -305,13 +331,13 @@ function addMonthsISO(startDateISO, months) {
 }
 
 /**
- * Sets the transit start date to today and end date to today + 6 months.
+ * Sets the transit start date to today and end date to today + 4 months.
  */
 function setDefaultTransitDates() {
   const today = todayISO();
-  const sixMonthsLater = addMonthsISO(today, 6);
+  const fourMonthsLater = addMonthsISO(today, 4);
   if (transitStartInput) transitStartInput.value = today;
-  if (transitEndInput) transitEndInput.value = sixMonthsLater;
+  if (transitEndInput) transitEndInput.value = fourMonthsLater;
 }
 
 function getRowValueByLevel(row, def) {
@@ -394,44 +420,6 @@ function refreshFilterSummaries() {
   }
 }
 
-async function loadPyodideRuntime() {
-  if (pyReady) return;
-
-  setStatus("loadingPython");
-  const script = document.createElement("script");
-  script.src = "https://cdn.jsdelivr.net/pyodide/v0.27.2/full/pyodide.js";
-  script.async = true;
-
-  await new Promise((resolve, reject) => {
-    script.onload = resolve;
-    script.onerror = reject;
-    document.head.appendChild(script);
-  });
-
-  pyodide = await globalThis.loadPyodide();
-
-  setStatus("installing");
-  await pyodide.loadPackage("micropip");
-  await pyodide.runPythonAsync(`
-import micropip
-await micropip.install("openpyxl")
-`);
-
-  setStatus("loadingScript");
-  const pyCode = await fetch("../../py/inventory_step1_to_stock.py", { cache: "no-store" }).then((r) => r.text());
-  pyodide.FS.mkdirTree("/work");
-  pyodide.FS.writeFile("/work/inventory_step1_to_stock.py", pyCode);
-
-  await pyodide.runPythonAsync(`
-import sys
-if "/work" not in sys.path:
-    sys.path.append("/work")
-`);
-
-  pyReady = true;
-  setStatus("environmentReady");
-}
-
 async function readFileAsBytes(file) {
   const arrayBuffer = await file.arrayBuffer();
   return new Uint8Array(arrayBuffer);
@@ -474,36 +462,6 @@ function mergeSourceTag(currentTag, incomingTag) {
   if (!incomingTag) return currentTag || "";
   if (!currentTag || currentTag === incomingTag) return incomingTag;
   return SOURCE_TAG.MIXED;
-}
-
-async function resolveInputWorkbook({
-  fileInput,
-  useRepoDefault,
-  repoPath,
-  targetPath,
-  label,
-  required = false,
-}) {
-  const uploaded = fileInput?.files?.[0];
-  if (uploaded) {
-    const bytes = await readFileAsBytes(uploaded);
-    ensureWorkbookIsXlsxZip(bytes, label);
-    pyodide.FS.writeFile(targetPath, bytes);
-    return targetPath;
-  }
-
-  if (useRepoDefault) {
-    const bytes = await fetchRepoFileBytes(repoPath, label);
-    ensureWorkbookIsXlsxZip(bytes, label);
-    pyodide.FS.writeFile(targetPath, bytes);
-    return targetPath;
-  }
-
-  if (required) {
-    throw new Error(t("requiredFile", { label }));
-  }
-
-  return null;
 }
 
 async function resolveInputBytes({
@@ -608,8 +566,8 @@ function getFilterState() {
 function matchByFilters(row, filters) {
   if (filters.wh.size && !filters.wh.has(String(row.WH))) return false;
   if (filters.category.size && !filters.category.has(String(row.Category))) return false;
-  if (filters.productReport.size && !filters.productReport.has(String(row.ProductTCLReport))) return false;
-  if (filters.family.size && !filters.family.has(String(row.Family))) return false;
+  if (filters.productReport.size && !filters.productReport.has(String(row.Family))) return false;
+  if (filters.family.size && !filters.family.has(String(row.Size))) return false;
   if (filters.product.size && !filters.product.has(String(row.ProductKey))) return false;
   return true;
 }
@@ -764,26 +722,37 @@ function buildOverviewFilterOptions(rows, key) {
 }
 
 function refreshOverviewFilterOptions(baseRows) {
-  const eligibleRows = baseRows.filter((row) => ["PV", "ESS"].includes(inventoryCategoryGroup(row.Category)) && rowOverviewQuantity(row) !== 0);
+  const eligibleRows = baseRows.filter((row) => ["PV", "ESS", "HP"].includes(inventoryCategoryGroup(row.Category)) && rowOverviewQuantity(row) !== 0);
+  const currentCategories = selectedSet(inventoryCategoryFilterEl);
+  setSelectOptions(inventoryCategoryFilterEl, buildOverviewFilterOptions(eligibleRows, "Category"), currentCategories, false);
+
+  const selectedCategories = selectedSet(inventoryCategoryFilterEl);
+  const brandRows = selectedCategories.size
+    ? eligibleRows.filter((row) => selectedCategories.has(String(row.Category || "")))
+    : eligibleRows;
   const currentBrands = selectedSet(inventoryBrandFilterEl);
-  setSelectOptions(inventoryBrandFilterEl, buildOverviewFilterOptions(eligibleRows, "Brand"), currentBrands, false);
+  setSelectOptions(inventoryBrandFilterEl, buildOverviewFilterOptions(brandRows, "Brand"), currentBrands, false);
 
   const selectedBrands = selectedSet(inventoryBrandFilterEl);
   const seriesRows = selectedBrands.size
-    ? eligibleRows.filter((row) => selectedBrands.has(String(row.Brand || "")))
-    : eligibleRows;
+    ? brandRows.filter((row) => selectedBrands.has(String(row.Brand || "")))
+    : brandRows;
   const currentSeries = selectedSet(inventorySeriesFilterEl);
   setSelectOptions(inventorySeriesFilterEl, buildOverviewFilterOptions(seriesRows, "Family"), currentSeries, false);
 
+  applySelectVisualState(inventoryCategoryFilterEl);
   applySelectVisualState(inventoryBrandFilterEl);
   applySelectVisualState(inventorySeriesFilterEl);
+  updateSelectionSummary(inventoryCategoryFilterEl, inventoryCategorySummaryEl);
   updateSelectionSummary(inventoryBrandFilterEl, inventoryBrandSummaryEl);
   updateSelectionSummary(inventorySeriesFilterEl, inventorySeriesSummaryEl);
 }
 
 function matchOverviewFilters(row) {
+  const categories = selectedSet(inventoryCategoryFilterEl);
   const brands = selectedSet(inventoryBrandFilterEl);
   const series = selectedSet(inventorySeriesFilterEl);
+  if (categories.size && !categories.has(String(row.Category || ""))) return false;
   if (brands.size && !brands.has(String(row.Brand || ""))) return false;
   if (series.size && !series.has(String(row.Family || ""))) return false;
   return true;
@@ -831,10 +800,10 @@ function renderStatusChart(chartInstance, values, unit, useMw) {
   }, true);
 }
 
-function renderInventoryOverview(filteredRows) {
+function renderInventoryOverview(baseRows) {
   ensureInventoryOverviewCharts();
-  refreshOverviewFilterOptions(filteredRows);
-  const overviewRows = filteredRows.filter(matchOverviewFilters);
+  refreshOverviewFilterOptions(baseRows);
+  const overviewRows = baseRows.filter(matchOverviewFilters);
   const totals = {
     PV: { Inventory: 0, DailySupplyPlan: 0, ODP: 0 },
     ESS: { Inventory: 0, DailySupplyPlan: 0, ODP: 0 },
@@ -938,7 +907,7 @@ function hasAnyActivityInRange(row, inRangeHeaders) {
 /**
  * Finds the index of the last date header that has any transit/arrival activity
  * across all rows. Used to truncate the display: we calculate the full range
- * (e.g. 6 months) but only show up to the last date with actual arrivals.
+ * (e.g. 4 months) but only show up to the last date with actual arrivals.
  * Returns -1 if no activity is found.
  */
 function findLastActivityDateIndex(dateHeaders) {
@@ -1072,7 +1041,7 @@ function renderChartAndTable() {
 
   const matchedRows = vizState.rows.filter((row) => matchByFilters(row, filters));
   ensureChart();
-  renderInventoryOverview(matchedRows);
+  renderInventoryOverview(vizState.rows);
   renderDomesticStockSummary();
   renderHighStockTable(filters, start, end);
 
@@ -1096,7 +1065,7 @@ function renderChartAndTable() {
   }
 
   // --- Truncate display to last arrival date ---
-  // The analysis range may extend 6 months, but we only display up to the
+  // The analysis range may extend 4 months, but we only display up to the
   // last date that has any real transit/arrival activity. After that point
   // the available-stock curve is flat (no new arrivals), so those trailing
   // dates carry no information and should be hidden.
@@ -1487,12 +1456,15 @@ function renderDetailTable(filteredRows, inRangeHeaders, startDate, endDate) {
 }
 
 function applyVisualizationPayload(payload) {
+  const sourceRows = payload?.rows || [];
+  const visibleRows = sourceRows.filter((row) => !isWebExcludedRow(row));
+  const visibleSkuKeys = new Set(visibleRows.map((row) => String(row.SKU || "").trim().toUpperCase()).filter(Boolean));
   vizState.dateHeaders = payload?.dateHeaders || [];
-  vizState.rows = payload?.rows || [];
+  vizState.rows = visibleRows;
   vizState.allocations = payload?.allocations || [];
   vizState.keyMeta = new Map(Object.entries(payload?.keyMeta || {}));
   vizState.dateSourceTags = payload?.dateSourceTags || {};
-  vizState.domesticDetails = payload?.domesticDetails || [];
+  vizState.domesticDetails = (payload?.domesticDetails || []).filter((item) => visibleSkuKeys.has(String(item.SKU || "").trim().toUpperCase()));
   vizState.stockMode = payload?.stockMode === "total" ? "total" : "available";
   formulaTipEl.textContent = t(vizState.stockMode === "total" ? "totalFormulaTip" : "formulaTip");
 }
@@ -1515,376 +1487,13 @@ function switchStockMode(mode) {
   setTimeout(() => chart && chart.resize(), 30);
 }
 
-async function extractVisualizationData(outputPath, stockMode) {
-  await pyodide.runPythonAsync(`
-import json
-from datetime import date, datetime
-from openpyxl import load_workbook
-
-
-def _text(value):
-    if value is None:
-        return ""
-    return str(value).strip()
-
-
-def _num(value):
-    if value in (None, ""):
-        return 0.0
-    if isinstance(value, (int, float)):
-        return float(value)
-    text = str(value).strip().replace(",", "")
-    if not text:
-        return 0.0
-    try:
-        return float(text)
-    except Exception:
-        return 0.0
-
-
-def _date_to_iso(value):
-    if value in (None, ""):
-        return ""
-    if isinstance(value, datetime):
-        return value.date().isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    text = str(value).strip()
-    if not text:
-        return ""
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S"):
-        try:
-            return datetime.strptime(text, fmt).date().isoformat()
-        except Exception:
-            pass
-    return ""
-
-
-def _merge_tag(curr, incoming):
-    if not incoming:
-        return curr or ""
-    if not curr or curr == incoming:
-        return incoming
-    return "MIXED"
-
-wb = load_workbook('${outputPath}', data_only=True)
-ws = wb['stock']
-headers = [cell.value for cell in ws[1]]
-header_to_idx = {str(h).strip(): i for i, h in enumerate(headers) if h is not None}
-
-source_map = {}
-status_qty_map = {}
-if '_Transit Source Map' in wb.sheetnames:
-    ws_src = wb['_Transit Source Map']
-    src_headers = [cell.value for cell in ws_src[1]]
-    src_idx = {str(h).strip(): i for i, h in enumerate(src_headers) if h is not None}
-    required_src = ["SKU", "WH", "Date", "Source"]
-    if all(c in src_idx for c in required_src):
-        for src_row in ws_src.iter_rows(min_row=2, values_only=True):
-            sku = _text(src_row[src_idx["SKU"]])
-            wh = _text(src_row[src_idx["WH"]])
-            d_header = _text(src_row[src_idx["Date"]])
-            source = _text(src_row[src_idx["Source"]])
-            if sku and wh and d_header and source:
-                source_map[f"{sku}||{wh}||{d_header}"] = source
-                status_key = f"{sku}||{wh}"
-                if status_key not in status_qty_map:
-                    status_qty_map[status_key] = {"DailySupplyPlan": 0.0, "ODP": 0.0}
-                if "Daily Supply Plan Qty" in src_idx:
-                    status_qty_map[status_key]["DailySupplyPlan"] += _num(src_row[src_idx["Daily Supply Plan Qty"]])
-                if "ODP Qty" in src_idx:
-                    status_qty_map[status_key]["ODP"] += _num(src_row[src_idx["ODP Qty"]])
-
-required = ["WH", "Category", "Brand", "Product TCL Report", "Family", "SKU", "Model", "Connector", "Stock", "To be allocated"]
-for col in required:
-    if col not in header_to_idx:
-        raise ValueError(f"Missing expected column in stock sheet: {col}")
-
-base_set = set(required + ["Bin", "MOQ", "To be allocated", "Total QTY", "Total MW", "MW", "Domestic Stock"])
-
-date_headers = []
-for h in headers:
-    if h is None:
-        continue
-    hs = str(h).strip()
-    if hs in base_set:
-        continue
-    parts = hs.split('.')
-    if len(parts) == 3 and all(p.isdigit() for p in parts):
-        date_headers.append(hs)
-
-rows = []
-key_meta = {}
-date_source_tags = {}
-stock_rows = list(ws.iter_rows(min_row=2, values_only=True))
-domestic_details = []
-if 'Domestic Stock' in wb.sheetnames:
-    ws_domestic = wb['Domestic Stock']
-    domestic_headers = [cell.value for cell in ws_domestic[1]]
-    domestic_idx = {str(h).strip(): i for i, h in enumerate(domestic_headers) if h is not None}
-    if all(name in domestic_idx for name in ("SKU", "Model", "Factory", "Quantity", "MW")):
-        for domestic_row in ws_domestic.iter_rows(min_row=2, values_only=True):
-            domestic_sku = _text(domestic_row[domestic_idx["SKU"]])
-            domestic_qty = _num(domestic_row[domestic_idx["Quantity"]])
-            if domestic_sku and domestic_qty != 0:
-                domestic_details.append({
-                    "SKU": domestic_sku,
-                    "Model": _text(domestic_row[domestic_idx["Model"]]),
-                    "Factory": _text(domestic_row[domestic_idx["Factory"]]),
-                    "Quantity": domestic_qty,
-                    "MW": _num(domestic_row[domestic_idx["MW"]]),
-                })
-active_sku_keys = set()
-status_assigned_keys = set()
-for row in stock_rows:
-    sku = _text(row[header_to_idx['SKU']])
-    if not sku:
-        continue
-    domestic_stock_value = _num(row[header_to_idx['Domestic Stock']]) if 'Domestic Stock' in header_to_idx else 0
-    has_activity = _num(row[header_to_idx['Stock']]) != 0 or domestic_stock_value != 0 or _num(row[header_to_idx['To be allocated']]) != 0
-    if not has_activity:
-        has_activity = any(_num(row[header_to_idx[d]]) != 0 for d in date_headers)
-    if has_activity:
-        active_sku_keys.add(sku.upper())
-
-for row in stock_rows:
-    sku = _text(row[header_to_idx['SKU']])
-    wh = _text(row[header_to_idx['WH']])
-    if not sku or not wh:
-        continue
-    if sku.upper() not in active_sku_keys:
-        continue
-
-    category = _text(row[header_to_idx['Category']])
-    brand = _text(row[header_to_idx['Brand']])
-    product_report = _text(row[header_to_idx['Product TCL Report']])
-    family = _text(row[header_to_idx['Family']])
-    model = _text(row[header_to_idx['Model']])
-    connector = _text(row[header_to_idx['Connector']])
-
-    marker = "sku not matched"
-    if any(v.lower() == marker for v in (category, brand, product_report, family, model)):
-        continue
-
-    transit = {}
-    transit_source = {}
-    for d in date_headers:
-        qty = _num(row[header_to_idx[d]])
-        if qty != 0:
-            transit[d] = qty
-            src = source_map.get(f"{sku}||{wh}||{d}", "INV_DSP")
-            transit_source[d] = src
-            date_source_tags[d] = _merge_tag(date_source_tags.get(d), src)
-
-    product_key = f"{sku}||{model}" if model else f"{sku}||"
-    product_parts = [part for part in (model, sku, connector) if part]
-    product_label = " | ".join(product_parts) if product_parts else sku
-    status_key = f"{sku}||{wh}"
-    transit_status = status_qty_map.get(status_key, {}) if status_key not in status_assigned_keys else {}
-    status_assigned_keys.add(status_key)
-    bin_value = _num(row[header_to_idx['Bin']]) if 'Bin' in header_to_idx else 0
-    stock_value = _num(row[header_to_idx['Stock']])
-    domestic_stock_value = _num(row[header_to_idx['Domestic Stock']]) if 'Domestic Stock' in header_to_idx else 0
-
-    item = {
-        "WH": wh,
-        "Category": category,
-        "Brand": brand,
-        "ProductTCLReport": product_report,
-        "Family": family,
-        "SKU": sku,
-        "Model": model,
-        "Connector": connector,
-        "ProductKey": product_key,
-        "ProductKeyLabel": product_label,
-        "Bin": bin_value,
-        "StockMW": (stock_value * bin_value / 1000000) if category.upper().startswith("PV") else 0,
-        "Stock": stock_value,
-        "DomesticStock": domestic_stock_value,
-        "ToBeAllocated": _num(row[header_to_idx['To be allocated']]),
-        "StatusQuantity": {
-            "Inventory": stock_value,
-            "DailySupplyPlan": _num(transit_status.get("DailySupplyPlan")),
-            "ODP": _num(transit_status.get("ODP")) + domestic_stock_value,
-        },
-        "Transit": transit,
-        "TransitSource": transit_source,
-    }
-    rows.append(item)
-    key_meta[f"{sku}||{wh}"] = {
-        "WH": item["WH"],
-        "Category": item["Category"],
-        "Brand": item["Brand"],
-        "ProductTCLReport": item["ProductTCLReport"],
-        "Family": item["Family"],
-        "Connector": item["Connector"],
-        "ProductKey": item["ProductKey"],
-    }
-
-allocations = []
-if 'To be allocated' in wb.sheetnames:
-    ws_alloc = wb['To be allocated']
-    alloc_headers = [cell.value for cell in ws_alloc[1]]
-    idx_alloc = {str(h).strip(): i for i, h in enumerate(alloc_headers) if h is not None}
-
-    required_alloc = ["SKU", "Ordered Qty", "CRD", "WH"]
-    has_alloc = all(c in idx_alloc for c in required_alloc)
-    if has_alloc:
-        for row in ws_alloc.iter_rows(min_row=2, values_only=True):
-            sku = _text(row[idx_alloc["SKU"]])
-            wh = _text(row[idx_alloc["WH"]])
-            if not sku or not wh:
-                continue
-            allocations.append({
-                "SKU": sku,
-                "WH": wh,
-                "Model": _text(row[idx_alloc["Model"]]) if "Model" in idx_alloc else "",
-                "OrderedQty": _num(row[idx_alloc["Ordered Qty"]]),
-                "CRDDate": _date_to_iso(row[idx_alloc["CRD"]]),
-            })
-
-payload = {
-    "dateHeaders": date_headers,
-    "rows": rows,
-    "allocations": allocations,
-    "keyMeta": key_meta,
-    "dateSourceTags": date_source_tags,
-    "domesticDetails": domestic_details,
-}
-
-with open('/work/stock_vis_${stockMode}.json', 'w', encoding='utf-8') as f:
-    json.dump(payload, f, ensure_ascii=False)
-`);
-
-  const jsonText = pyodide.FS.readFile(`/work/stock_vis_${stockMode}.json`, { encoding: "utf8" });
-  const payload = JSON.parse(jsonText);
-  payload.stockMode = stockMode;
-  return payload;
-}
-
-async function runPythonAnalysis() {
-  resetDownloadLink();
-
-  runBtn.disabled = true;
-  try {
-    await loadPyodideRuntime();
-
-    setStatus("preparingInputs");
-    const stockTemplateBytes = await fetchTemplateBytes();
-
-    const inventoryPath = await resolveInputWorkbook({
-      fileInput: inventoryInput,
-      useRepoDefault: Boolean(useRepoInventoryEl?.checked),
-      repoPath: DEFAULT_REPO_FILE.inventory,
-      targetPath: "/work/inventory_input.xlsx",
-      label: "Inventory Step1",
-      required: true,
-    });
-
-    const outputPath = "/work/stock_output.xlsx";
-    const totalOutputPath = "/work/stock_total_output.xlsx";
-
-    pyodide.FS.writeFile(outputPath, stockTemplateBytes);
-    pyodide.FS.writeFile(totalOutputPath, stockTemplateBytes);
-
-    const dailySupplyPath = await resolveInputWorkbook({
-      fileInput: dailySupplyInput,
-      useRepoDefault: Boolean(useRepoDailySupplyEl?.checked),
-      repoPath: DEFAULT_REPO_FILE.dailySupply,
-      targetPath: "/work/daily_supply_plan.xlsx",
-      label: "DailySupplyPlan",
-      required: true,
-    });
-    const odpMasterPath = await resolveInputWorkbook({
-      fileInput: odpMasterInput,
-      useRepoDefault: Boolean(useRepoOdpMasterEl?.checked),
-      repoPath: DEFAULT_REPO_FILE.odpMaster,
-      targetPath: "/work/odp_master.xlsx",
-      label: "EUPV ODP MASTER",
-      required: false,
-    });
-    const orderPath = await resolveInputWorkbook({
-      fileInput: orderInput,
-      useRepoDefault: Boolean(useRepoOrderfileEl?.checked),
-      repoPath: DEFAULT_REPO_FILE.orderfile,
-      targetPath: "/work/order_file.xlsx",
-      label: "Orderfile Base",
-      required: false,
-    });
-
-    const startDate = transitStartInput.value || todayISO();
-    const endDate = transitEndInput.value || addMonthsISO(startDate, 6);
-
-    const dailySupplyPy = dailySupplyPath ? `'${dailySupplyPath}'` : "None";
-    const odpMasterPy = odpMasterPath ? `'${odpMasterPath}'` : "None";
-    const orderPy = orderPath ? `'${orderPath}'` : "None";
-
-    setStatus("runningPython");
-
-    await pyodide.runPythonAsync(`
-from pathlib import Path
-from inventory_step1_to_stock import run, _parse_cli_date
-
-run(
-    inventory_path=Path("${inventoryPath}"),
-    stock_path=Path("${outputPath}"),
-    sku_sheet_name=None,
-    daily_supply_plan_path=Path(${dailySupplyPy}) if ${dailySupplyPy} is not None else None,
-    odp_master_path=Path(${odpMasterPy}) if ${odpMasterPy} is not None else None,
-    order_file_path=Path(${orderPy}) if ${orderPy} is not None else None,
-    transit_start_date=_parse_cli_date("${startDate}"),
-    transit_end_date=_parse_cli_date("${endDate}"),
-    stock_mode="available",
-)
-
-run(
-    inventory_path=Path("${inventoryPath}"),
-    stock_path=Path("${totalOutputPath}"),
-    sku_sheet_name=None,
-    daily_supply_plan_path=Path(${dailySupplyPy}) if ${dailySupplyPy} is not None else None,
-    odp_master_path=Path(${odpMasterPy}) if ${odpMasterPy} is not None else None,
-    order_file_path=Path(${orderPy}) if ${orderPy} is not None else None,
-    transit_start_date=_parse_cli_date("${startDate}"),
-    transit_end_date=_parse_cli_date("${endDate}"),
-    stock_mode="total",
-)
-`);
-
-    const outputBytes = pyodide.FS.readFile(outputPath);
-    const totalOutputBytes = pyodide.FS.readFile(totalOutputPath);
-
-    const now = new Date();
-    const fileName = `Stock_${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}.xlsx`;
-
-    setModeDownloads(outputBytes, totalOutputBytes);
-    await uploadGeneratedStock(outputBytes, fileName);
-
-    setStatus("generatedBuilding");
-
-    const availableVisualization = await extractVisualizationData(outputPath, "available");
-    const totalVisualization = await extractVisualizationData(totalOutputPath, "total");
-    applyModePayloads({ available: availableVisualization, total: totalVisualization }, "available");
-    initializeCascadeFilters();
-
-    vizPanelEl.style.display = "block";
-    renderChartAndTable();
-    setTimeout(() => chart && chart.resize(), 30);
-
-    setStatus("generatedReady");
-  } catch (err) {
-    setStatus("failed", { message: err?.message || err });
-    console.error(err);
-  } finally {
-    runBtn.disabled = false;
-  }
-}
-
 async function runJavascriptAnalysis() {
   resetDownloadLink();
   runBtn.disabled = true;
   try {
     setStatus("preparingJs");
     const stockTemplateBytes = await fetchTemplateBytes();
+    const warehouseMappingBytes = await fetchRepoFileBytes("../../templates/logical_warehouse_list.xlsx", "Warehouse country mapping");
     const inventoryBytes = await resolveInputBytes({
       fileInput: inventoryInput,
       useRepoDefault: Boolean(useRepoInventoryEl?.checked),
@@ -1917,19 +1526,20 @@ async function runJavascriptAnalysis() {
     setStatus("runningJs");
     const buildOptions = {
       stockTemplateBytes,
+      warehouseMappingBytes,
       inventoryBytes,
       dailySupplyBytes,
       odpBytes,
       orderBytes,
       startDate: transitStartInput.value || todayISO(),
-      endDate: transitEndInput.value || addMonthsISO(transitStartInput.value || todayISO(), 6),
+      endDate: transitEndInput.value || addMonthsISO(transitStartInput.value || todayISO(), 4),
     };
     const result = await buildStockOutputJs({ ...buildOptions, stockMode: "available" });
     const totalResult = await buildStockOutputJs({ ...buildOptions, stockMode: "total" });
 
     const now = new Date();
     const fileName = `Stock_${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}.xlsx`;
-    setModeDownloads(result.outputBytes, totalResult.outputBytes);
+    setModeDownloads(result.outputBytes, totalResult.outputBytes, result.weekMonthOutputBytes, totalResult.weekMonthOutputBytes);
     await uploadGeneratedStock(result.outputBytes, fileName);
 
     applyModePayloads({ available: result.visualization, total: totalResult.visualization }, "available");
@@ -1946,10 +1556,7 @@ async function runJavascriptAnalysis() {
   }
 }
 
-async function runAnalysis() {
-  if (engineModeEl?.value === "python") return runPythonAnalysis();
-  return runJavascriptAnalysis();
-}
+const runAnalysis = runJavascriptAnalysis;
 
 function clearAllFilterSelections() {
   for (const def of levelDefs) {
@@ -1962,10 +1569,11 @@ function clearAllFilterSelections() {
 }
 
 function clearOverviewFilterSelections() {
-  for (const selectEl of [inventoryBrandFilterEl, inventorySeriesFilterEl]) {
+  for (const selectEl of [inventoryCategoryFilterEl, inventoryBrandFilterEl, inventorySeriesFilterEl]) {
     for (const option of selectEl.options) option.selected = false;
     applySelectVisualState(selectEl);
   }
+  updateSelectionSummary(inventoryCategoryFilterEl, inventoryCategorySummaryEl);
   updateSelectionSummary(inventoryBrandFilterEl, inventoryBrandSummaryEl);
   updateSelectionSummary(inventorySeriesFilterEl, inventorySeriesSummaryEl);
 }
@@ -1975,14 +1583,13 @@ function resetForm() {
   dailySupplyInput.value = "";
   odpMasterInput.value = "";
   orderInput.value = "";
-  if (engineModeEl) engineModeEl.value = "javascript";
   if (stockModeEl) stockModeEl.value = "available";
   if (useRepoInventoryEl) useRepoInventoryEl.checked = false;
   if (useRepoDailySupplyEl) useRepoDailySupplyEl.checked = false;
   if (useRepoOdpMasterEl) useRepoOdpMasterEl.checked = false;
   if (useRepoOrderfileEl) useRepoOrderfileEl.checked = false;
   transitStartInput.value = todayISO();
-  transitEndInput.value = addMonthsISO(todayISO(), 6);
+  transitEndInput.value = addMonthsISO(todayISO(), 4);
   resetDownloadLink();
   vizPanelEl.style.display = "none";
   detailTableEl.innerHTML = "";
@@ -2000,6 +1607,7 @@ function resetForm() {
   vizState.modePayloads = {};
   vizState.modeDownloads = {};
   vizState.stockMode = "available";
+  inventoryCategoryFilterEl.innerHTML = "";
   inventoryBrandFilterEl.innerHTML = "";
   inventorySeriesFilterEl.innerHTML = "";
   clearOverviewFilterSelections();
@@ -2022,12 +1630,12 @@ for (let i = 0; i < levelDefs.length; i += 1) {
   });
 }
 
-for (const selectEl of [inventoryBrandFilterEl, inventorySeriesFilterEl]) {
+for (const selectEl of [inventoryCategoryFilterEl, inventoryBrandFilterEl, inventorySeriesFilterEl]) {
   enableClickToggleMultiSelect(selectEl);
   selectEl.addEventListener("change", () => {
     if (vizPanelEl.style.display === "none") return;
     try {
-      renderChartAndTable();
+      renderInventoryOverview(vizState.rows);
     } catch (err) {
       setStatus("visualizationFailed", { message: err?.message || err });
     }
@@ -2037,7 +1645,7 @@ for (const selectEl of [inventoryBrandFilterEl, inventorySeriesFilterEl]) {
 clearInventoryOverviewFiltersEl.addEventListener("click", () => {
   try {
     clearOverviewFilterSelections();
-    renderChartAndTable();
+    renderInventoryOverview(vizState.rows);
   } catch (err) {
     setStatus("visualizationFailed", { message: err?.message || err });
   }
@@ -2089,7 +1697,7 @@ if (savedGithub.token) githubTokenEl.value = savedGithub.token;
 saveGithubBtn.addEventListener("click", () => { saveGithubConfig(); setGithubStatus("githubSaved"); });
 loadHistoryBtn.addEventListener("click", loadStockHistory);
 
-// Auto-fill transit dates: start = today, end = today + 6 months
+// Auto-fill transit dates: start = today, end = today + 4 months
 setDefaultTransitDates();
 
 window.addEventListener("app-language-change", () => {
@@ -2098,6 +1706,9 @@ window.addEventListener("app-language-change", () => {
   refreshFilterSummaries();
   if (downloadLinkEl.download) {
     downloadLinkEl.textContent = t("download", { file: downloadLinkEl.download });
+  }
+  if (weekMonthDownloadLinkEl.download) {
+    weekMonthDownloadLinkEl.textContent = t("download", { file: weekMonthDownloadLinkEl.download });
   }
   if (vizPanelEl.style.display !== "none" && vizState.rows.length) {
     try {
