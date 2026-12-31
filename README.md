@@ -8,10 +8,10 @@
 
 ```powershell
 cd D:\Project\portal-site
-python -m http.server 8080
+python tools/serve-preview.py
 ```
 
-浏览器打开：`http://localhost:8080`
+浏览器打开：`http://localhost:8766`
 
 ## 发布到 Cloudflare Pages
 
@@ -91,7 +91,7 @@ Webhook 优先于邮件。若服务端尚未配置，主页会提供发送到管
 
 - 读取 `Order details` 工作表，按 `Model` 多选和 `SO Create Date` 日期范围筛选；缺少该日期列时回退到 `Order Date`
 - 使用 `Ship to Country`、`Ship to Area`、`Ship to City`、`Ship to Detail Address` 和 `Zip` 组成配送地址
-- 地址仅在用户勾选确认并点击定位后发送给 Photon 公共地理编码服务；客户名和订单号不发送。个人或机密地址不要用外部地理编码
+- 地址仅在用户勾选确认并点击定位后，经同源 `/api/geocode` 代理转发给 Photon；Cloudflare Pages 部署时请求会经过 Cloudflare。EUPV2026 不会持久保存查询地址；客户名和订单号不发送。个人或机密地址不要用外部地理编码
 - 地图瓦片通过 `/api/map-tile` 同源代理加载，按当前视口请求并保留 OpenStreetMap 署名；本地预览服务器也支持该代理
 - 若源表含纬度和经度列，则直接使用源坐标
 

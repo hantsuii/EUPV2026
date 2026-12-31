@@ -24,15 +24,19 @@ DELIVERY_MAP_I18N.zh.precisionArea="地区回退（约略位置）"; DELIVERY_MA
 DELIVERY_MAP_I18N.zh.allocationFilter="Allocation Status（可多选）"; DELIVERY_MAP_I18N.en.allocationFilter="Allocation Status (multi-select)";
 DELIVERY_MAP_I18N.zh.allocationAll="全部 Allocation Status"; DELIVERY_MAP_I18N.en.allocationAll="All Allocation Statuses";
 DELIVERY_MAP_I18N.zh.blankStatus="（空白）"; DELIVERY_MAP_I18N.en.blankStatus="(blank)";
-DELIVERY_MAP_I18N.zh.photonTimeout="Photon 请求超时（15 秒）"; DELIVERY_MAP_I18N.en.photonTimeout="Photon request timed out (15 seconds)";
-DELIVERY_MAP_I18N.zh.photonNetworkError="Photon 网络请求失败（连接异常或被浏览器策略拦截）：{detail}"; DELIVERY_MAP_I18N.en.photonNetworkError="Photon network request failed (connection issue or browser policy): {detail}";
-DELIVERY_MAP_I18N.zh.photonResponseError="Photon 响应无法读取：{detail}"; DELIVERY_MAP_I18N.en.photonResponseError="Could not read the Photon response: {detail}";
-DELIVERY_MAP_I18N.zh.photonRequestFailed="Photon 请求失败"; DELIVERY_MAP_I18N.en.photonRequestFailed="Photon request failed";
+DELIVERY_MAP_I18N.zh.photonTimeout="地址定位代理请求超时（15 秒）"; DELIVERY_MAP_I18N.en.photonTimeout="Geocoding proxy request timed out (15 seconds)";
+DELIVERY_MAP_I18N.zh.photonNetworkError="地址定位代理连接失败（连接异常或被浏览器策略拦截）：{detail}"; DELIVERY_MAP_I18N.en.photonNetworkError="Geocoding proxy connection failed (connection issue or browser policy): {detail}";
+DELIVERY_MAP_I18N.zh.photonResponseError="地址定位代理响应无法读取：{detail}"; DELIVERY_MAP_I18N.en.photonResponseError="Could not read the geocoding proxy response: {detail}";
+DELIVERY_MAP_I18N.zh.photonRequestFailed="地址定位代理请求失败"; DELIVERY_MAP_I18N.en.photonRequestFailed="Geocoding proxy request failed";
+DELIVERY_MAP_I18N.zh.privacyText="只有在点击定位并确认后，当前筛选到的配送地址才会通过本站同源代理转发给 Photon；使用 Cloudflare Pages 部署时，请求会经过 Cloudflare。EUPV2026 不会持久保存查询地址；客户名和订单号不会发送。个人或机密地址不要使用外部地理编码。";
+DELIVERY_MAP_I18N.en.privacyText="Only after you click Locate and confirm, filtered delivery addresses are forwarded to Photon through this site's same-origin proxy. On Cloudflare Pages, the request passes through Cloudflare. EUPV2026 does not persist the address queries; customer names and order numbers are not sent. Do not use external geocoding for personal or confidential addresses.";
+DELIVERY_MAP_I18N.zh.consentLabel="我确认当前筛选结果中的配送地址可以经本站代理（Cloudflare Pages 部署时会经过 Cloudflare）转发给 Photon 定位。";
+DELIVERY_MAP_I18N.en.consentLabel="I confirm these filtered delivery addresses may be forwarded to Photon through this site's proxy (via Cloudflare when hosted on Cloudflare Pages).";
 window.PAGE_I18N = DELIVERY_MAP_I18N;
 
 (function () {
   const CACHE_KEY = "eupv_delivery_map_coords_v2";
-  const GEOCODER_URL = "https://photon.komoot.io/api/";
+  const GEOCODER_URL = "/api/geocode";
   const MAX_BATCH = 120;
   const REQUEST_GAP_MS = 1100;
   const REQUEST_RETRY_DELAYS_MS = [1500, 4000];
@@ -544,17 +548,19 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   }
 
   async function requestCoordinates(query) {
-    const url = new URL(GEOCODER_URL);
-    url.searchParams.set("q", query);
-    url.searchParams.set("limit", "1");
-    url.searchParams.set("lang", "en");
+    const url = new URL(GEOCODER_URL, window.location.origin);
     let lastError = new Error(tr("photonRequestFailed"));
     for (let attempt = 0; attempt <= REQUEST_RETRY_DELAYS_MS.length; attempt++) {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 15000);
       let response;
       try {
-        response = await fetch(url.toString(), { signal:controller.signal, headers:{ Accept:"application/geo+json, application/json" } });
+        response = await fetch(url.toString(), {
+          method:"POST",
+          signal:controller.signal,
+          headers:{ Accept:"application/json", "Content-Type":"application/json" },
+          body:JSON.stringify({ query })
+        });
       } catch (error) {
         lastError = describeGeocoderError(error);
         if (attempt === REQUEST_RETRY_DELAYS_MS.length) throw lastError;
@@ -573,8 +579,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
 
       try {
         const data = await response.json();
-        const feature = data && Array.isArray(data.features) ? data.features[0] : null;
-        const coordinates = feature && feature.geometry && feature.geometry.coordinates;
+        const coordinates = data && data.coordinates;
         if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
         const lon = Number(coordinates[0]);
         const lat = Number(coordinates[1]);

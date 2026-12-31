@@ -1,0 +1,38 @@
+const PHOTON_URL = "https://photon.komoot.io/api/";
+
+function json(data, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers:{ "Content-Type":"application/json; charset=utf-8", "Cache-Control":"no-store", ...extraHeaders }
+  });
+}
+
+export async function onRequestPost({ request }) {
+  let body;
+  try { body = await request.json(); } catch { return json({ error:"Invalid JSON" }, 400); }
+
+  const query = body && typeof body.query === "string" ? body.query.trim() : "";
+  if (!query || query.length > 1000) return json({ error:"Invalid address query" }, 400);
+
+  const url = new URL(PHOTON_URL);
+  url.searchParams.set("q", query);
+  url.searchParams.set("limit", "1");
+  url.searchParams.set("lang", "en");
+  try {
+    const upstream = await fetch(url, { headers:{ Accept:"application/geo+json, application/json" } });
+    if (!upstream.ok) {
+      const retryAfter = upstream.headers.get("Retry-After");
+      return json({ error:"Photon HTTP " + upstream.status }, upstream.status, retryAfter ? { "Retry-After":retryAfter } : {});
+    }
+
+    const data = await upstream.json();
+    const coordinates = data && data.features && data.features[0] && data.features[0].geometry && data.features[0].geometry.coordinates;
+    return json({ coordinates:Array.isArray(coordinates) && coordinates.length >= 2 ? coordinates.slice(0, 2) : null });
+  } catch {
+    return json({ error:"Photon service unavailable" }, 502);
+  }
+}
+
+export function onRequest() {
+  return json({ error:"Method not allowed" }, 405);
+}
