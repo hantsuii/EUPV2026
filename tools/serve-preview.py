@@ -64,13 +64,37 @@ class Handler(SimpleHTTPRequestHandler):
             coordinates = features[0].get('geometry', {}).get('coordinates') if features else None
             if not isinstance(coordinates, list) or len(coordinates) < 2:
                 coordinates = None
-            self.send_json(200, {'coordinates': coordinates[:2] if coordinates else None})
+            self.send_json(200, {'coordinates': coordinates[:2] if coordinates else None, 'provider': 'Photon'})
         except HTTPError as error:
+            if error.code in (502, 503, 504, 521):
+                self.proxy_nominatim(query)
+                return
             retry_after = error.headers.get('Retry-After')
             headers = {'Retry-After': retry_after} if retry_after else None
             self.send_json(error.code, {'error': 'Photon HTTP ' + str(error.code)}, headers)
         except (URLError, TimeoutError, ValueError):
-            self.send_json(502, {'error': 'Photon service unavailable'})
+            self.proxy_nominatim(query)
+
+    def proxy_nominatim(self, query):
+        request = Request(
+            'https://nominatim.openstreetmap.org/search?' + urlencode({'q': query, 'format': 'jsonv2', 'limit': '1'}),
+            headers={
+                'Accept': 'application/json',
+                'User-Agent': 'EUPV2026 Delivery Address Map/1.0 (+https://github.com/hantsuii/EUPV2026/issues)',
+            },
+        )
+        try:
+            with urlopen(request, timeout=15) as response:
+                data = json.loads(response.read())
+            first = data[0] if isinstance(data, list) and data else None
+            coordinates = [float(first['lon']), float(first['lat'])] if first else None
+            self.send_json(200, {'coordinates': coordinates, 'provider': 'Nominatim'})
+        except HTTPError as error:
+            retry_after = error.headers.get('Retry-After')
+            headers = {'Retry-After': retry_after} if retry_after else None
+            self.send_json(502, {'error': 'Photon and Nominatim unavailable (HTTP ' + str(error.code) + ')'}, headers)
+        except (URLError, TimeoutError, ValueError, KeyError, TypeError):
+            self.send_json(502, {'error': 'Photon and Nominatim are unavailable'})
 
     def proxy_map_tile(self):
         params = parse_qs(urlparse(self.path).query)
