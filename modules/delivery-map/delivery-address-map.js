@@ -10,8 +10,8 @@ DELIVERY_MAP_I18N.zh.filtersApplied = "筛选完成：{rows} 行订单，{addres
 DELIVERY_MAP_I18N.en.filtersApplied = "Filters applied: {rows} order rows across {addresses} unique addresses.";
 DELIVERY_MAP_I18N.zh.mapHelp="先按完整地址定位；无结果时依次回退到邮编/城市、城市、地区。地址列表会标明定位依据，城市和地区为约略位置；点大小按 Quantity 合计缩放。";
 DELIVERY_MAP_I18N.en.mapHelp="Locations try the full address, then postcode/city, city, and region. The list labels approximate fallbacks; marker size scales with total Quantity.";
-DELIVERY_MAP_I18N.zh.providerNote="Photon 每次最多解析 120 个地址；每级查询间隔至少 1.1 秒。地区回退只表示地区范围，不代表具体配送点。地图只加载当前视口所需底图。";
-DELIVERY_MAP_I18N.en.providerNote="Photon processes up to 120 addresses per batch; fallback queries are spaced by at least 1.1 seconds. A region fallback represents an area, not the delivery point. Only visible map tiles are loaded.";
+DELIVERY_MAP_I18N.zh.providerNote="Photon 每次最多解析 120 个地址；网络或服务端临时错误会自动重试最多 2 次。每级查询间隔至少 1.1 秒。地区回退只表示地区范围，不代表具体配送点。地图只加载当前视口所需底图。";
+DELIVERY_MAP_I18N.en.providerNote="Photon processes up to 120 addresses per batch; temporary network or server errors are retried up to 2 times. Fallback queries are spaced by at least 1.1 seconds. A region fallback represents an area, not the delivery point. Only visible map tiles are loaded.";
 DELIVERY_MAP_I18N.zh.regionFilter="Region（可多选）"; DELIVERY_MAP_I18N.en.regionFilter="Region (multi-select)";
 DELIVERY_MAP_I18N.zh.batchSizeLabel="每批定位数量（最多 1000）"; DELIVERY_MAP_I18N.en.batchSizeLabel="Addresses per batch (up to 1,000)";
 DELIVERY_MAP_I18N.zh.exportUnmatched="导出未匹配地址"; DELIVERY_MAP_I18N.en.exportUnmatched="Export unmatched addresses";
@@ -24,6 +24,10 @@ DELIVERY_MAP_I18N.zh.precisionArea="地区回退（约略位置）"; DELIVERY_MA
 DELIVERY_MAP_I18N.zh.allocationFilter="Allocation Status（可多选）"; DELIVERY_MAP_I18N.en.allocationFilter="Allocation Status (multi-select)";
 DELIVERY_MAP_I18N.zh.allocationAll="全部 Allocation Status"; DELIVERY_MAP_I18N.en.allocationAll="All Allocation Statuses";
 DELIVERY_MAP_I18N.zh.blankStatus="（空白）"; DELIVERY_MAP_I18N.en.blankStatus="(blank)";
+DELIVERY_MAP_I18N.zh.photonTimeout="Photon 请求超时（15 秒）"; DELIVERY_MAP_I18N.en.photonTimeout="Photon request timed out (15 seconds)";
+DELIVERY_MAP_I18N.zh.photonNetworkError="Photon 网络请求失败（连接异常或被浏览器策略拦截）：{detail}"; DELIVERY_MAP_I18N.en.photonNetworkError="Photon network request failed (connection issue or browser policy): {detail}";
+DELIVERY_MAP_I18N.zh.photonResponseError="Photon 响应无法读取：{detail}"; DELIVERY_MAP_I18N.en.photonResponseError="Could not read the Photon response: {detail}";
+DELIVERY_MAP_I18N.zh.photonRequestFailed="Photon 请求失败"; DELIVERY_MAP_I18N.en.photonRequestFailed="Photon request failed";
 window.PAGE_I18N = DELIVERY_MAP_I18N;
 
 (function () {
@@ -31,6 +35,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
   const GEOCODER_URL = "https://photon.komoot.io/api/";
   const MAX_BATCH = 120;
   const REQUEST_GAP_MS = 1100;
+  const REQUEST_RETRY_DELAYS_MS = [1500, 4000];
   const fileInput = document.getElementById("orderFile");
   const loadBtn = document.getElementById("loadBtn");
   const statusEl = document.getElementById("status");
@@ -522,26 +527,65 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     return new Promise((resolve) => window.setTimeout(resolve, ms));
   }
 
+  function retryDelayMs(response, retryIndex) {
+    const retryAfter = response && response.headers && response.headers.get("Retry-After");
+    if (retryAfter) {
+      const seconds = Number(retryAfter);
+      const retryAt = Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(retryAfter);
+      if (Number.isFinite(retryAt)) return Math.max(REQUEST_GAP_MS, Math.min(30000, retryAt - Date.now()));
+    }
+    return REQUEST_RETRY_DELAYS_MS[retryIndex] || REQUEST_GAP_MS;
+  }
+
+  function describeGeocoderError(error) {
+    if (error && error.name === "AbortError") return new Error(tr("photonTimeout"));
+    if (error instanceof TypeError) return new Error(tr("photonNetworkError", { detail:error.message }));
+    return error instanceof Error ? error : new Error(String(error));
+  }
+
   async function requestCoordinates(query) {
     const url = new URL(GEOCODER_URL);
     url.searchParams.set("q", query);
     url.searchParams.set("limit", "1");
     url.searchParams.set("lang", "en");
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 15000);
-    try {
-      const response = await fetch(url.toString(), { signal:controller.signal, headers:{ Accept:"application/geo+json, application/json" } });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      const data = await response.json();
-      const feature = data && Array.isArray(data.features) ? data.features[0] : null;
-      const coordinates = feature && feature.geometry && feature.geometry.coordinates;
-      if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
-      const lon = Number(coordinates[0]);
-      const lat = Number(coordinates[1]);
-      return validCoordinates(lat, lon) ? { lat, lon, source:false } : null;
-    } finally {
-      window.clearTimeout(timer);
+    let lastError = new Error(tr("photonRequestFailed"));
+    for (let attempt = 0; attempt <= REQUEST_RETRY_DELAYS_MS.length; attempt++) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 15000);
+      let response;
+      try {
+        response = await fetch(url.toString(), { signal:controller.signal, headers:{ Accept:"application/geo+json, application/json" } });
+      } catch (error) {
+        lastError = describeGeocoderError(error);
+        if (attempt === REQUEST_RETRY_DELAYS_MS.length) throw lastError;
+        await wait(retryDelayMs(null, attempt));
+        continue;
+      } finally {
+        window.clearTimeout(timer);
+      }
+
+      if (!response.ok) {
+        lastError = new Error("Photon HTTP " + response.status);
+        if ((response.status !== 429 && response.status < 500) || attempt === REQUEST_RETRY_DELAYS_MS.length) throw lastError;
+        await wait(retryDelayMs(response, attempt));
+        continue;
+      }
+
+      try {
+        const data = await response.json();
+        const feature = data && Array.isArray(data.features) ? data.features[0] : null;
+        const coordinates = feature && feature.geometry && feature.geometry.coordinates;
+        if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+        const lon = Number(coordinates[0]);
+        const lat = Number(coordinates[1]);
+        return validCoordinates(lat, lon) ? { lat, lon, source:false } : null;
+      } catch (error) {
+        lastError = new Error(tr("photonResponseError", { detail:error && error.message ? error.message : String(error) }));
+        if (attempt === REQUEST_RETRY_DELAYS_MS.length) throw lastError;
+        await wait(retryDelayMs(null, attempt));
+      }
     }
+    throw lastError;
   }
 
   async function requestCoordinatesWithFallback(group) {
@@ -572,6 +616,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
     let mapped = 0;
     let missed = 0;
     let networkFailed = false;
+    let networkErrorDetail = tr("photonRequestFailed");
     setStatus("geocodeStart", { count:candidates.length, limit:batch.length });
     try {
       for (let index = 0; index < batch.length; index++) {
@@ -579,7 +624,11 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
         setStatus("geocodeProgress", { current:index + 1, total:batch.length, address:(group.city || group.zip || group.country || tr("emptyAddress")) });
         let coords = null;
         let requestFailed = false;
-        try { coords = await requestCoordinatesWithFallback(group); } catch { requestFailed = true; networkFailed = true; }
+        try { coords = await requestCoordinatesWithFallback(group); } catch (error) {
+          requestFailed = true;
+          networkFailed = true;
+          networkErrorDetail = error && error.message ? error.message : String(error);
+        }
         if (coords) {
           group.coords = coords;
           mapped++;
@@ -599,7 +648,7 @@ window.PAGE_I18N = DELIVERY_MAP_I18N;
       }
       saveCache();
       const unattempted = addressGroups.filter(needsGeocoding).length;
-      if (networkFailed) setStatus("geocodeNetworkError", { error:"Photon" });
+      if (networkFailed) setStatus("geocodeNetworkError", { error:networkErrorDetail });
       else setStatus(unattempted ? "geocodeDone" : "geocodeComplete", { mapped, missed, remaining:unattempted });
       locateBtn.textContent = unattempted ? tr("continueLocate") : tr("locate");
     } finally {
